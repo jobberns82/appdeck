@@ -1,5 +1,8 @@
 # Wijzigingen
 
+## 1.2.0
+- Nieuw logo: Tegels, zonder achtergrond.
+
 ## 1.1.1
 - Safari ziet de zoekbalk niet meer als onderdeel van een wachtwoordformulier.
 
