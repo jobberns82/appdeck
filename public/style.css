@@ -60,6 +60,11 @@ main { margin-top:20px; }
 .merkknop[aria-pressed="true"] { background:#1d4580; border-color:#1d4580; color:#fff; }
 .merkknop[aria-pressed="true"]::before { content:"\2713"; }
 .knoppen + .knoppen { margin-top:10px; }
+.card .raster .app { background:var(--field); }
+.card .raster p { margin:0; }
+.backups { list-style:none; margin:0; padding:0; }
+.card ul.backups { padding:0; margin:0; }
+.backups li { display:flex; justify-content:space-between; align-items:center; flex-wrap:wrap; gap:4px 12px; border-top:1px solid var(--line); padding:2px 0; }
 .meer { display:flex; justify-content:center; margin-top:16px; }
 .leeg { text-align:center; color:var(--muted); padding:40px 0; grid-column:1/-1; }
 .warn { background:var(--warnbg); border:1px solid var(--warnline); color:var(--warntext); border-radius:8px; padding:8px 12px; font-size:13px; margin:0 0 12px; }

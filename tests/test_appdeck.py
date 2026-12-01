@@ -4,6 +4,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent / "app"))
 os.environ["DATA_DIR"] = tempfile.mkdtemp()
+import yaml
 import ai, server, sources as S
 
 COMPOSE = """name: demo
@@ -154,6 +155,57 @@ class Extra(unittest.TestCase):
         del g.werk
         g.werk([a], antwoord)
         self.assertFalse((server.DATA / "taak.json").exists())
+
+
+LSIO = {"data": {"repositories": {"linuxserver": [{
+    "name": "demo", "description": "Beschrijving van LinuxServer", "category": "Media Servers,Music", "deprecated": False,
+    "project_url": "https://github.com/a/demo", "github_url": "https://github.com/linuxserver/docker-demo",
+    "project_logo": "https://example.org/l.png",
+    "config": {"env_vars": [{"name": "TZ", "value": "Etc/UTC", "desc": "", "optional": False},
+                            {"name": "EXTRA", "value": "", "desc": "", "optional": True}],
+               "volumes": [{"path": "/config", "host_path": "/path/to/demo/config", "desc": "", "optional": False}],
+               "ports": [{"external": "80", "internal": "80", "desc": "", "optional": False}],
+               "caps": [{"cap_add": "NET_ADMIN", "desc": "", "optional": False}],
+               "custom": [{"name": "shm-size", "name_compose": "shm_size", "value": "1gb", "desc": "", "optional": False}]}}]}}}
+
+
+class LinuxServer(unittest.TestCase):
+    def test_compose_en_samenvoegen(self):
+        ls = S.lees_lsio(LSIO)
+        c = yaml.safe_load(ls[0]["compose"])["services"]["demo"]
+        self.assertEqual(c["image"], "lscr.io/linuxserver/demo:latest")
+        self.assertEqual((c["environment"], c["ports"], c["cap_add"], c["shm_size"]), (["TZ=Etc/UTC"], ["80:80"], ["NET_ADMIN"], "1gb"))
+        zonder = S.samenvoegen(S.lees_awesome(AW), [])[0]
+        met = S.samenvoegen(S.lees_awesome(AW), ls)
+        self.assertEqual(len(met), 1)
+        self.assertEqual(met[0]["stores"][0]["id"], "linuxserver")
+        for veld in ("naam", "bron", "en", "lang"):
+            self.assertEqual(met[0][veld], zonder[veld])
+
+
+class Backup(Extra):
+    def test_backup_en_herstel(self):
+        g = self.gids()
+        self.assertEqual(g.maak_backup(), "")
+        g.werk(list(g.apps.values()), antwoord)
+        g.inst["sleutel"] = "sk-ant-geheim"
+        for _ in range(20):
+            g.maak_backup()
+        self.assertEqual(len(server.backups()), server.BACKUP_BEWAAR)
+        data = json.loads(server.backups()[0].read_text())
+        self.assertNotIn("sk-ant", json.dumps(data))
+        g.teksten.clear()
+        self.assertEqual(g.herstel(data), ("", 1))
+        self.assertEqual(g.overzicht()["met_uitleg"], 1)
+        self.assertTrue(g.herstel({"iets": 1})[0])
+        self.assertTrue(g.herstel({"teksten": {"x": "fout"}})[0])
+
+    def test_gerelateerd(self):
+        g = self.gids()
+        a = next(iter(g.apps.values()))
+        g.apps["x"] = {**a, "id": "x", "naam": "Anders"}
+        g.apps["y"] = {**a, "id": "y", "naam": "Los", "tags": [], "categorieen": ["Overig"], "en": "x"}
+        self.assertEqual([k["id"] for k in g.gerelateerd(a)], ["x"])
 
 
 if __name__ == "__main__":

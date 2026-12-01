@@ -45,6 +45,7 @@
         <select id="bron" class="veld" aria-label="Filter">
           <option value="">Alle apps</option>
           <option value="zimaos">In de ZimaOS-store</option>
+          <option value="linuxserver">Met LinuxServer-image</option>
           <option value="nl">Met uitleg van AI</option>
           <option value="actief">Alleen actief onderhouden</option>
           <option value="nieuw">Nieuw deze week</option>
@@ -98,10 +99,16 @@
         <div class="rij"><button id="updKnop" class="knop primair">Updates verwerken</button><span id="updUitleg" class="muted"></span></div>
       </div>
       <div class="card">
+        <h2>Back-up</h2>
+        <p class="muted">Appdeck bewaart elke dag, en na elke vertaaltaak, je uitleg en markeringen. De laatste 14 blijven staan. Je API-sleutel zit er niet in. De bestanden staan op dezelfde schijf, dus download er af en toe een.</p>
+        <div class="rij"><button id="backupNu" class="knop primair">Nu back-up maken</button><button id="backupKies" class="knop">Bestand terugzetten</button><input id="backupBestand" class="hidden" type="file" accept=".json,application/json"></div>
+        <ul id="backups" class="backups"></ul>
+      </div>
+      <div class="card">
         <h2>Bronnen</h2>
         <p class="muted" id="bronInfo"></p>
         <div class="rij"><button id="ververs" class="knop">Bronnen verversen</button></div>
-        <p class="muted">Gegevens van <a href="https://github.com/awesome-selfhosted/awesome-selfhosted-data" target="_blank" rel="noopener">awesome-selfhosted</a> (CC BY-SA 3.0) en de <a href="https://github.com/IceWhaleTech/CasaOS-AppStore" target="_blank" rel="noopener">ZimaOS AppStore</a> (Apache-2.0). Screenshots komen van de projecten zelf.</p>
+        <p class="muted">Gegevens van <a href="https://github.com/awesome-selfhosted/awesome-selfhosted-data" target="_blank" rel="noopener">awesome-selfhosted</a> (CC BY-SA 3.0), de <a href="https://github.com/IceWhaleTech/CasaOS-AppStore" target="_blank" rel="noopener">ZimaOS AppStore</a> (Apache-2.0) en <a href="https://www.linuxserver.io" target="_blank" rel="noopener">LinuxServer.io</a>. Screenshots komen van de projecten zelf.</p>
       </div>
       <div class="card"><h2>Account</h2><div class="rij"><button id="uitloggen" class="knop">Uitloggen</button></div></div>
     </section>

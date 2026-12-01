@@ -1,5 +1,10 @@
 # Wijzigingen
 
+## 1.3.0
+- Gerelateerde apps onder elke app.
+- LinuxServer.io als extra bron, met compose opgebouwd uit hun gegevens.
+- Automatische back-up van uitleg en markeringen, met downloaden en terugzetten.
+
 ## 1.2.0
 - Nieuw logo: Tegels, zonder achtergrond.
 

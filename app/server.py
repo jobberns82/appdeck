@@ -19,6 +19,20 @@ VERVERS = 24 * 3600
 TEST_AANTAL = 10
 NIEUW_DAGEN = 7
 MERKEN = ("interessant", "heb")
+BACKUP_BEWAAR = 14
+BACKUP_NAAM = re.compile(r"appdeck-\d{8}-\d{6}(-\d+)?\.json")
+TEKSTVELDEN = ("kort", "wat", "voor", "alternatief", "letop", "datum", "model", "bronhash")
+
+
+def backupmap():
+    return Path(os.environ.get("BACKUP_DIR") or DATA / "backups")
+
+
+def backups():
+    """Nieuwste eerst."""
+    m = backupmap()
+    f = [p for p in m.glob("appdeck-*.json") if BACKUP_NAAM.fullmatch(p.name)] if m.is_dir() else []
+    return sorted(f, key=lambda p: (p.stat().st_mtime, p.name), reverse=True)
 
 
 def plat(t):
@@ -85,13 +99,19 @@ class Gids:
         self.gezien = lees("gezien.json", {})
         self.bijhouden()
 
-    def bijhouden(self):
+    def bijhouden(self, nieuwe_bronnen=()):
         """Onthoudt wanneer een app voor het eerst verscheen en op welke brontekst de uitleg is gebaseerd."""
         with self.slot:
             if not self.apps:
                 return
             nu = time.time() if self.gezien else 0  # de eerste lijst is het uitgangspunt, niet "nieuw"
-            nieuw = {k: nu for k in map(self.tkey, self.apps.values()) if k not in self.gezien}
+            nieuw = {}
+            for a in self.apps.values():
+                k = self.tkey(a)
+                if k not in self.gezien:
+                    # apps die er alleen zijn door een nieuw toegevoegde bron tellen niet als "nieuw"
+                    door_bron = not a.get("awesome") and a.get("stores") and all(s["id"] in nieuwe_bronnen for s in a["stores"])
+                    nieuw[k] = 0 if door_bron else nu
             if nieuw:
                 self.gezien.update(nieuw)
                 schrijf("gezien.json", self.gezien)
@@ -143,7 +163,8 @@ class Gids:
                     self.bijgewerkt = time.time()
                     self.fouten = fouten
                     schrijf("catalogus.json", {"apps": apps, "bijgewerkt": self.bijgewerkt, "fouten": fouten})
-                    self.bijhouden()
+                    ids = lambda lijst: {s["id"] for a in lijst for s in a["stores"]}
+                    self.bijhouden(ids(apps) - ids(oud) if oud else set())
             else:
                 self.fouten = fouten
             for f in fouten:
@@ -159,7 +180,68 @@ class Gids:
                     self.ververs()
                 except Exception as e:
                     print("Verversen mislukt:", e)
+            try:
+                self.auto_backup()
+            except Exception as e:
+                print("Back-up mislukt:", e)
             time.sleep(3600 if self.apps else 120)
+
+    # ---------- back-up ----------
+    def maak_backup(self):
+        """Bewaart uitleg en markeringen, zonder API-sleutel. Geeft de bestandsnaam, of niets als er niets te bewaren is."""
+        with self.slot:
+            if not self.teksten and not self.merken:
+                return ""
+            inhoud = {"appdeck": VERSIE, "tijd": time.time(), "teksten": self.teksten, "merken": self.merken, "gezien": self.gezien,
+                      "kosten": self.kosten, "instellingen": {k: self.inst[k] for k in ("budget", "goedgekeurd")}}
+            m = backupmap()
+            m.mkdir(parents=True, exist_ok=True)
+            basis = time.strftime("appdeck-%Y%m%d-%H%M%S")
+            naam, n = basis + ".json", 2
+            while (m / naam).exists():
+                naam, n = f"{basis}-{n}.json", n + 1
+            schrijf(str((m / naam).resolve()), inhoud)
+            for oud in backups()[BACKUP_BEWAAR:]:
+                oud.unlink(missing_ok=True)
+            return naam
+
+    def auto_backup(self):
+        b = backups()
+        if not b or time.time() - b[0].stat().st_mtime > 24 * 3600:
+            self.maak_backup()
+
+    def herstel(self, data):
+        """Voegt een back-up toe aan wat er is; er wordt niets gewist. Geeft een foutmelding of het aantal teksten."""
+        if not isinstance(data, dict) or not isinstance(data.get("teksten"), dict) or not isinstance(data.get("merken", {}), dict):
+            return "Dit is geen back-up van Appdeck.", 0
+        teksten = {}
+        for k, t in data["teksten"].items():
+            if isinstance(t, dict) and isinstance(t.get("wat"), str) and isinstance(t.get("functies"), list):
+                teksten[k] = {**{v: t[v] for v in TEKSTVELDEN if isinstance(t.get(v), str)},
+                              "functies": [f for f in t["functies"] if isinstance(f, str)][:5]}
+        merken = {k: [m for m in MERKEN if m in v] for k, v in data.get("merken", {}).items() if isinstance(v, list)}
+        merken = {k: v for k, v in merken.items() if v}
+        if not teksten and not merken:
+            return "De back-up bevat niets om terug te zetten.", 0
+        with self.slot:
+            if self.taak["bezig"]:
+                return "Wacht tot de lopende taak klaar is, of stop hem eerst.", 0
+            self.maak_backup()  # eerst de huidige stand bewaren
+            self.teksten.update(teksten)
+            self.merken.update(merken)
+            gezien, kosten, inst = (data.get(k) if isinstance(data.get(k), dict) else {} for k in ("gezien", "kosten", "instellingen"))
+            for k, v in gezien.items():
+                if isinstance(v, (int, float)):
+                    self.gezien[k] = min(v, self.gezien.get(k, v))
+            if isinstance(kosten.get("totaal"), (int, float)) and isinstance(kosten.get("aanroepen"), int) and kosten["totaal"] > self.kosten["totaal"]:
+                self.kosten.update(totaal=kosten["totaal"], aanroepen=kosten["aanroepen"])
+            if inst.get("goedgekeurd") is True:
+                self.inst["goedgekeurd"] = True
+            for naam, waarde in (("teksten", self.teksten), ("merken", self.merken), ("gezien", self.gezien),
+                                 ("kosten", self.kosten), ("instellingen", self.inst)):
+                schrijf(naam + ".json", waarde)
+            self.bijhouden()
+        return "", len(teksten)
 
     # ---------- weergave ----------
     def kaart(self, a):
@@ -195,6 +277,22 @@ class Gids:
             schrijf("merken.json", self.merken)
             return huidig
 
+    def gerelateerd(self, a, aantal=6):
+        """Apps met dezelfde vervangen dienst, onderwerpen of categorie."""
+        def kenmerken(b):
+            return ({x.lower() for x in alternatieven(b, self.teksten.get(self.tkey(b)))}, set(b.get("tags", [])),
+                    set(b["categorieen"]) - {"Overig"})
+
+        with self.slot:
+            eigen = kenmerken(a)
+            scores = []
+            for b in self.apps.values():
+                if b["id"] != a["id"]:
+                    punten = sum(w * len(x & y) for w, x, y in zip((5, 3, 1), eigen, kenmerken(b)))
+                    if punten:
+                        scores.append((-punten, -b["sterren"], b["naam"].lower(), b["id"], b))
+            return [self.kaart(x[-1]) for x in sorted(scores)[:aantal]]
+
     def extra(self, a):
         """Screenshots en compose uit het GitHub-project, een week bewaard."""
         repo = S.github_repo(a["bron"])
@@ -226,13 +324,15 @@ class Gids:
         for s in a["stores"]:
             naam = next(st["naam"] for st in S.STORES if st["id"] == s["id"])
             try:
-                std = S.standaard_compose(s["compose"], re.sub(r"[^a-z0-9_-]", "", a["id"]))
+                std = S.standaard_compose(s["compose"], re.sub(r"[^a-z0-9_-]", "", a["id"])) if s["id"] == "zimaos" else ""
             except Exception:
                 std = ""
             if std and not any(c["label"] == "Standaard" for c in composes):
                 composes.append({"label": "Standaard", "herkomst": f"{naam}-store, zonder ZimaOS-velden", "inhoud": std,
                                  "waarschuwingen": S.waarschuwingen(std)})
-            composes.append({"label": naam, "herkomst": f"Origineel uit de {naam}-store", "inhoud": s["compose"],
+            herkomst = ("Opgebouwd uit de gegevens van LinuxServer.io, alleen de verplichte instellingen. Vul de paden in."
+                        if s["id"] == "linuxserver" else f"Origineel uit de {naam}-store")
+            composes.append({"label": naam, "herkomst": herkomst, "inhoud": s["compose"],
                              "waarschuwingen": S.waarschuwingen(s["compose"]), "pagina": s["pagina"]})
         if x["compose"]:
             composes.append({"label": "Project", "herkomst": f"Uit de {x['herkomst']}. Controleer paden en wachtwoorden.",
@@ -242,7 +342,7 @@ class Gids:
                 "website": a["website"], "bron": a["bron"], "github": f"https://github.com/{repo}" if repo else "",
                 "licenties": a["licenties"], "versie": a["versie"], "versie_datum": a["versie_datum"],
                 "screenshots": a["screenshots"] or x["screenshots"], "composes": composes,
-                "github_fout": bool(x.get("fout"))}
+                "github_fout": bool(x.get("fout")), "gerelateerd": self.gerelateerd(a)}
 
     # ---------- uitleg ----------
     def zonder_tekst(self):
@@ -350,6 +450,11 @@ class Gids:
                     self.taak["melding"] = "Klaar."
         finally:
             (DATA / "taak.json").unlink(missing_ok=True)  # na een harde herstart blijft het bestand staan
+            if self.taak.get("kosten") and self.taak.get("soort") in ("test", "alles", "updates"):
+                try:
+                    self.maak_backup()  # net betaalde teksten meteen veiligstellen
+                except Exception as e:
+                    print("Back-up mislukt:", e)
             self.taak["bezig"] = False
 
     def overzicht(self):
@@ -443,6 +548,13 @@ class H(BaseHTTPRequestHandler):
                 return self.stuur(200, {"apps": GIDS.lijst(), "overzicht": GIDS.overzicht()})
             if p == "/api/status":
                 return self.stuur(200, GIDS.overzicht())
+            if p == "/api/backups":
+                return self.stuur(200, {"backups": [{"naam": f.name, "tijd": f.stat().st_mtime, "grootte": f.stat().st_size} for f in backups()]})
+            if p.startswith("/api/backup/"):
+                f = next((f for f in backups() if f.name == p[len("/api/backup/"):]), None)
+                if not f:
+                    return self.stuur(404, {"fout": "Back-up niet gevonden"})
+                return self.stuur(200, f.read_bytes(), extra={"Content-Disposition": f'attachment; filename="{f.name}"'})
             if p.startswith("/api/app/"):
                 a = GIDS.apps.get(p[len("/api/app/"):])
                 return self.stuur(200, GIDS.detail(a)) if a else self.stuur(404, {"fout": "App niet gevonden"})
@@ -459,9 +571,11 @@ class H(BaseHTTPRequestHandler):
         # eigen kop verplicht: andere websites kunnen die niet meesturen
         if self.headers.get("X-Appdeck") != "1":
             return self.stuur(403, {"fout": "Verzoek geweigerd"})
+        # alleen een ingelogde gebruiker mag een groot bestand (back-up) sturen
+        limiet = 20_000_000 if p == "/api/herstel" and self.ingelogd() else 10_000
         try:
             n = int(self.headers.get("Content-Length") or 0)
-            if not 0 <= n <= 10_000:
+            if not 0 <= n <= limiet:
                 raise ValueError
             body = json.loads(self.rfile.read(n) or b"{}")
             assert isinstance(body, dict)
@@ -503,6 +617,18 @@ class H(BaseHTTPRequestHandler):
                     GIDS.inst["goedgekeurd"] = body["goedgekeurd"] is True
                 schrijf("instellingen.json", GIDS.inst)
             return self.stuur(200, GIDS.overzicht())
+        if p == "/api/backup":
+            naam = GIDS.maak_backup()
+            return self.stuur(200, {"naam": naam}) if naam else self.stuur(409, {"fout": "Er is nog niets om te bewaren."})
+        if p == "/api/herstel":
+            data = body.get("data")
+            if "naam" in body:
+                f = next((f for f in backups() if f.name == body["naam"]), None)
+                if not f:
+                    return self.stuur(404, {"fout": "Back-up niet gevonden"})
+                data = lees(str(f.resolve()), None)
+            fout, aantal = GIDS.herstel(data)
+            return self.stuur(409, {"fout": fout}) if fout else self.stuur(200, {"teksten": aantal})
         if p == "/api/merk":
             m = GIDS.merk(str(body.get("id", "")), str(body.get("merk", "")), body.get("aan") is True)
             return self.stuur(400, {"fout": "Onbekende app of markering"}) if m is None else self.stuur(200, {"merk": m})

@@ -1,4 +1,4 @@
-"""Bronnen ophalen en samenvoegen. Er worden alleen vaste GitHub-adressen benaderd."""
+"""Bronnen ophalen en samenvoegen. Er worden alleen vaste adressen van GitHub en de LinuxServer-API benaderd."""
 import io, json, os, re, tarfile, time, urllib.error, urllib.parse, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 from datetime import date
@@ -11,6 +11,7 @@ Loader = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
 AWESOME = "awesome-selfhosted/awesome-selfhosted-data"
 STORES = [
     {"id": "zimaos", "naam": "ZimaOS", "repo": "IceWhaleTech/CasaOS-AppStore"},
+    {"id": "linuxserver", "naam": "LinuxServer", "api": "https://api.linuxserver.io/api/v1/images?include_config=true&include_deprecated=false"},
 ]
 COMPOSE_NAMEN = ("docker-compose.yml", "docker-compose.yaml", "compose.yml", "compose.yaml")
 
@@ -122,8 +123,68 @@ def lees_store_app(store, map_, inhoud):
     }
 
 
+# ---------- LinuxServer ----------
+def lsio_compose(naam, config):
+    """Zet de gegevens van LinuxServer om naar compose. Alle waarden komen uit hun API."""
+    dienst = {"image": f"lscr.io/linuxserver/{naam}:latest", "container_name": naam}
+
+    def vul(sleutel, waarde):
+        if waarde:
+            dienst[sleutel] = waarde
+
+    def lijst(k):
+        return [x for x in (config.get(k) or []) if isinstance(x, dict)]
+
+    def nodig(k):
+        return [x for x in lijst(k) if not x.get("optional")]
+
+    if config.get("privileged"):
+        dienst["privileged"] = True
+    vul("network_mode", str(config.get("networking") or ""))
+    for k in ("hostname", "mac_address"):
+        v = config.get(k)
+        if isinstance(v, dict) and not v.get("optional"):
+            vul(k, str(v.get(k) or ""))
+    vul("cap_add", [str(x.get("cap_add")) for x in nodig("caps") if x.get("cap_add")])
+    vul("security_opt", [str(x.get("compose_var")) for x in nodig("security_opt") if x.get("compose_var")])
+    vul("environment", [f"{x['name']}={x.get('value', '')}" for x in nodig("env_vars") if x.get("name")])
+    vul("volumes", [f"{x['host_path']}:{x['path']}" for x in nodig("volumes") if x.get("path") and x.get("host_path")])
+    vul("ports", [f"{x['external']}:{x['internal']}" for x in nodig("ports") if x.get("external") and x.get("internal")])
+    vul("devices", [f"{x['host_path']}:{x['path']}" for x in nodig("devices") if x.get("path") and x.get("host_path")])
+    for x in nodig("custom"):
+        k = str(x.get("name_compose") or "")
+        if re.fullmatch(r"[a-z_]{2,30}", k) and k not in dienst:
+            vul(k, x.get("value"))
+    dienst["restart"] = "unless-stopped"
+    return yaml.safe_dump({"services": {naam: dienst}}, sort_keys=False, allow_unicode=True, width=1000)
+
+
+def lees_lsio(data):
+    uit = []
+    for i in data["data"]["repositories"]["linuxserver"]:
+        try:
+            naam = str(i.get("name") or "")
+            config = i.get("config")
+            if i.get("deprecated") or not isinstance(config, dict) or not re.fullmatch(r"[a-z0-9][a-z0-9._-]*", naam):
+                continue
+            project, docker = veilig_url(i.get("project_url")), veilig_url(i.get("github_url"))
+            uit.append({"store": "linuxserver", "naam": naam[:1].upper() + naam[1:], "en": str(i.get("description") or "").strip()[:400],
+                        "lang": "", "nl": "", "categorie": str(i.get("category") or "").split(",")[0],
+                        "logo": veilig_url(i.get("project_logo")), "screenshots": [], "website": project,
+                        "bron": project if github_repo(project) else docker, "compose": lsio_compose(naam, config),
+                        "pagina": docker})
+        except Exception as e:
+            print("LinuxServer-image ongeldig:", i.get("name"), e)
+    if not uit:
+        raise ValueError("Geen apps gevonden")
+    return uit
+
+
 def haal_store(store, cachemap, lokaal=None):
     """Haalt alleen de compose-bestanden op; ongewijzigde komen uit de cache (op git-sha)."""
+    if store.get("api"):
+        ruw = Path(lokaal, "images.json").read_bytes() if lokaal else http(store["api"], timeout=60, limiet=20_000_000)
+        return lees_lsio(json.loads(ruw))
     if lokaal:
         paden = [(p.parent.name, p.read_text("utf-8", "replace")) for p in sorted(Path(lokaal, "Apps").glob("*/docker-compose.y*ml"))]
     else:
@@ -225,6 +286,10 @@ def samenvoegen(awesome, stores):
                  "docker": True, "stores": [], "screenshots": [], "nl": "", "lang": "", "awesome": False}
             registreer(a)
         a["stores"].append({"id": s["store"], "compose": s["compose"], "pagina": s["pagina"], "categorie": s["categorie"]})
+        if s["store"] == "linuxserver":
+            # alleen aanvullen: naam, bron en omschrijving blijven, zodat bestaande uitleg geldig blijft
+            a["logo"] = a["logo"] or s["logo"]
+            continue
         a["screenshots"] = a["screenshots"] or s["screenshots"]
         a["nl"] = a["nl"] or s["nl"]
         a["lang"] = a["lang"] or s["lang"]

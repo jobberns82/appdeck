@@ -1,7 +1,7 @@
 "use strict";
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const STORE = { zimaos: "ZimaOS" };
+const STORE = { zimaos: "ZimaOS", linuxserver: "LinuxServer" };
 const STATUS = { actief: "Actief onderhouden", rustig: "Rustig", stil: "Lang niet bijgewerkt", gearchiveerd: "Gearchiveerd", onbekend: "Activiteit onbekend" };
 const PER_KEER = 60;
 const MERK = { interessant: "Interessant", heb: "Heb ik al" };
@@ -49,12 +49,13 @@ function gefilterd() {
   if (woorden.length) uit.sort((a, b) => rang(a) - rang(b));
   return uit;
 }
+const appKaart = a => `<a class="app" href="#/app/${encodeURIComponent(a.id)}">
+    <span class="appkop">${logo(a)}<span class="krimp"><div class="naam">${esc(a.naam)}</div><div class="sub">${esc(a.alts.length ? "Alternatief voor " + a.alts.join(", ") : a.cats.join(", "))}</div></span></span>
+    <p class="kort"${a.nl ? "" : ' lang="en"'}>${esc(a.kort)}</p><span class="pillen">${pillen(a)}</span></a>`;
 function tekenLijst() {
   const l = gefilterd();
   $("telling").textContent = `${l.length.toLocaleString("nl-NL")} apps`;
-  $("raster").innerHTML = l.slice(0, getoond).map(a => `<a class="app" href="#/app/${encodeURIComponent(a.id)}">
-    <span class="appkop">${logo(a)}<span class="krimp"><div class="naam">${esc(a.naam)}</div><div class="sub">${esc(a.alts.length ? "Alternatief voor " + a.alts.join(", ") : a.cats.join(", "))}</div></span></span>
-    <p class="kort"${a.nl ? "" : ' lang="en"'}>${esc(a.kort)}</p><span class="pillen">${pillen(a)}</span></a>`).join("")
+  $("raster").innerHTML = l.slice(0, getoond).map(appKaart).join("")
     || `<div class="leeg">${apps.length ? "Geen apps gevonden." : "De bronnen worden opgehaald. Dit duurt de eerste keer een paar minuten."}</div>`;
   $("meer").classList.toggle("hidden", l.length <= getoond);
 }
@@ -120,7 +121,8 @@ async function tekenDetail(id) {
   ${a.github_fout ? '<p class="warn">GitHub was niet bereikbaar. Screenshots of compose uit het project kunnen ontbreken.</p>' : ""}
   ${a.screenshots.length ? `<div class="card"><h2>Screenshots</h2><div class="shots">${a.screenshots.map(s => `<button type="button" data-src="${esc(s)}"><img src="${esc(s)}" alt="Screenshot van ${esc(a.naam)}" loading="lazy" referrerpolicy="no-referrer"></button>`).join("")}</div></div>` : '<div class="card"><h2>Screenshots</h2><p class="muted">Geen screenshots gevonden.</p></div>'}
   <div class="card">${uitleg}</div>
-  <div class="card"><h2>Gegevens</h2><dl class="cijfers">${feiten.map(([k, w]) => `<dt>${k}</dt><dd>${esc(w)}</dd>`).join("")}</dl></div>`;
+  <div class="card"><h2>Gegevens</h2><dl class="cijfers">${feiten.map(([k, w]) => `<dt>${k}</dt><dd>${esc(w)}</dd>`).join("")}</dl></div>
+  ${a.gerelateerd.length ? `<div class="card"><h2>Gerelateerde apps</h2><div class="raster">${a.gerelateerd.map(appKaart).join("")}</div></div>` : ""}`;
   $("composeKnop").onclick = () => { composeNr = 0; tekenCompose(); $("composeModal").classList.remove("hidden"); $("composeDicht").focus(); };
   $("uitlegKnop").onclick = async e => {
     e.target.disabled = true;
@@ -236,6 +238,30 @@ $("updKnop").onclick = () => confirm(`Updates verwerken? Geschatte API-credits: 
 $("ververs").onclick = () => actie("/api/ververs", {}, "Verversen gestart");
 $("uitloggen").onclick = async () => { await api("/api/logout", {}); toonLogin(); };
 
+// ---------- back-up ----------
+async function tekenBackups() {
+  let l;
+  try { l = (await api("/api/backups")).backups; } catch (e) { return; }
+  $("backups").innerHTML = l.map(b => `<li><span>${esc(new Date(b.tijd * 1000).toLocaleString("nl-NL", { dateStyle: "medium", timeStyle: "short" }))} <span class="muted">${Math.max(1, Math.round(b.grootte / 1024))} kB</span></span>
+    <span class="rij"><a class="knop klein" href="/api/backup/${esc(b.naam)}" download>Downloaden</a><button class="knop klein" data-naam="${esc(b.naam)}">Terugzetten</button></span></li>`).join("")
+    || '<li class="muted">Nog geen back-up. De eerste komt zodra er uitleg of een markering is.</li>';
+  $("backups").querySelectorAll("button").forEach(b => b.onclick = () => confirm("Deze back-up terugzetten? Er wordt niets gewist; teksten en markeringen uit de back-up worden toegevoegd.") && herstel({ naam: b.dataset.naam }));
+}
+async function herstel(body) {
+  try { const d = await api("/api/herstel", body); toast(`Teruggezet: ${d.teksten} teksten`); await laad(); tekenBackups(); }
+  catch (e) { toast(e.message, true); }
+}
+$("backupNu").onclick = async () => { try { await api("/api/backup", {}); toast("Back-up gemaakt"); tekenBackups(); } catch (e) { toast(e.message, true); } };
+$("backupKies").onclick = () => $("backupBestand").click();
+$("backupBestand").onchange = async e => {
+  const f = e.target.files[0]; e.target.value = "";
+  if (!f) return;
+  let data;
+  try { if (f.size > 19e6) throw new Error(); data = JSON.parse(await f.text()); }
+  catch (err) { return toast("Dit bestand kan niet gelezen worden.", true); }
+  if (confirm(`${f.name} terugzetten? Er wordt niets gewist.`)) herstel({ data });
+};
+
 // ---------- navigatie, thema, login ----------
 function route() {
   const h = location.hash, detail = h.startsWith("#/app/"), set = h === "#/instellingen";
@@ -246,7 +272,7 @@ function route() {
   $("view-instellingen").classList.toggle("hidden", !set);
   $("composeModal").classList.add("hidden"); $("beeld").classList.add("hidden");
   if (detail) { tekenDetail(decodeURIComponent(h.slice(6))); scrollTo(0, 0); }
-  else if (set) { tekenInstellingen(); scrollTo(0, 0); }
+  else if (set) { tekenInstellingen(); tekenBackups(); scrollTo(0, 0); }
   else { $("view-detail").innerHTML = ""; scrollTo(0, scrollPos); }
 }
 addEventListener("hashchange", () => info.versie && route());
