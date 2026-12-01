@@ -105,8 +105,7 @@ const geld = n => "$" + Number(n).toLocaleString("nl-NL", { minimumFractionDigit
 const logo = (a, extra = "") => `<span class="logo ${extra}">${esc(a.naam.slice(0, 1).toUpperCase())}${a.logo ? `<img src="${esc(a.logo)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ""}</span>`;
 const MERKICOON = { interessant: "star", heb: "check-circle" };
 const ico = soort => `<span class="ico ${soort.split(" ").map(s => "i-" + s).join(" ")}" aria-hidden="true"></span>`;
-const naam = n => `title="${n}" aria-label="${n}"`;
-const link = (url, n, i) => `<a class="knop ikoon" href="${esc(url)}" target="_blank" rel="noopener noreferrer" ${naam(n)}>${ico(i)}</a>`;
+const link = (url, n, i) => `<a class="knop actie" href="${esc(url)}" target="_blank" rel="noopener noreferrer">${ico(i)}${n}</a>`;
 const pillen = a => (a.nieuw ? '<span class="pil nieuw">Nieuw</span>' : "") + (a.merk || []).map(m => `<span class="pil merk">${MERK[m]}</span>`).join("") + `<span class="pil ${esc(a.status)}">${STATUS[a.status]}</span>` + a.stores.filter((v, i, l) => l.indexOf(v) === i).map(s => `<span class="pil">${STORE[s] || esc(s)}</span>`).join("");
 
 // kapotte afbeeldingen: logo valt terug op de letter, screenshot verdwijnt
@@ -213,11 +212,11 @@ async function tekenDetail(id) {
   v.innerHTML = `<a href="${terugNaar()}" class="terug">&larr; Terug naar het overzicht</a>
   <div class="card"><div class="dkop">${logo(a, "groot")}<div><h3>${esc(a.naam)}</h3><div class="pillen">${pillen(a)}</div></div></div>
     <div class="knoppen">
-      <button type="button" class="knop primair ikoon" id="composeKnop" ${naam(a.composes.length ? "Compose" : "Geen compose gevonden")} ${a.composes.length ? "" : "disabled"}>${ico("container")}</button>
+      <button type="button" class="knop actie" id="composeKnop" ${a.composes.length ? "" : "disabled"}>${ico("container")}${a.composes.length ? "Compose" : "Geen compose"}</button>
       ${a.github ? link(a.github, "GitHub", "mark-github") : a.bron ? link(a.bron, "Broncode", "code") : ""}
       ${a.website && a.website !== a.bron ? link(a.website, "Website", "globe") : ""}
-      <button type="button" class="knop ikoon" id="uitlegKnop" ${naam(t ? "Uitleg opnieuw maken" : "Nederlandse uitleg maken")}>${ico(t ? "sync" : "sparkle")}</button>
-      ${Object.entries(MERK).map(([k, n]) => `<button type="button" class="knop ikoon merkknop" data-merk="${k}" ${naam(n)} aria-pressed="${a.merk.includes(k)}">${ico(MERKICOON[k] + " uit")}${ico(MERKICOON[k] + "-fill aan")}</button>`).join("")}
+      <button type="button" class="knop actie" id="uitlegKnop" title="${t ? "Uitleg opnieuw maken" : "Nederlandse uitleg maken"} (kost API-credits)">${ico(t ? "sync" : "sparkle")}Uitleg</button>
+      ${Object.entries(MERK).map(([k, n]) => `<button type="button" class="knop actie merkknop" data-merk="${k}" aria-pressed="${a.merk.includes(k)}">${ico(MERKICOON[k] + " uit")}${ico(MERKICOON[k] + "-fill aan")}${n}</button>`).join("")}
     </div></div>
   ${a.github_fout ? '<p class="warn">GitHub was niet bereikbaar. Screenshots of compose uit het project kunnen ontbreken.</p>' : ""}
   ${a.screenshots.length ? `<div class="card"><h2>Screenshots</h2><div class="shots">${a.screenshots.map(s => `<button type="button" data-src="${esc(s)}"><img src="${esc(s)}" alt="Screenshot van ${esc(a.naam)}" loading="lazy" referrerpolicy="no-referrer"></button>`).join("")}</div></div>` : '<div class="card"><h2>Screenshots</h2><p class="muted">Geen screenshots gevonden.</p></div>'}
@@ -228,7 +227,7 @@ async function tekenDetail(id) {
   $("uitlegKnop").onclick = async e => {
     const knop = e.currentTarget;
     knop.disabled = true;
-    try { info = await api("/api/uitleg", { soort: "een", id: a.id }); knop.innerHTML = ico("sync"); knop.classList.add("bezig"); toast("Bezig met de uitleg…"); volg(a.id); }
+    try { info = await api("/api/uitleg", { soort: "een", id: a.id }); knop.innerHTML = ico("sync") + "Bezig…"; knop.classList.add("bezig"); toast("Bezig met de uitleg…"); volg(a.id); }
     catch (err) { toast(err.message, true); knop.disabled = false; }
   };
   v.querySelectorAll(".merkknop").forEach(b => b.onclick = async () => {

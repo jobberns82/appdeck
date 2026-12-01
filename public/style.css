@@ -13,8 +13,9 @@ a { color:var(--link); }
 .knop.primair { background:linear-gradient(135deg,#2f6fe0,#1d4580); border-color:transparent; color:#fff; font-weight:600; }
 .knop.primair:hover { filter:brightness(1.08); }
 .knop.klein { min-height:32px; padding:0 11px; font-size:.82rem; }
-.knop.ikoon { width:44px; min-height:44px; padding:0; flex:none; }
-.ico { width:20px; height:20px; background:currentColor; -webkit-mask:var(--ico) center/contain no-repeat; mask:var(--ico) center/contain no-repeat; }
+.knop.ikoon { width:40px; padding:0; flex:none; }
+.knop.actie { min-height:32px; padding:0 11px; gap:6px; border-radius:8px; font-size:.8rem; }
+.ico { flex:none; width:15px; height:15px; background:currentColor; -webkit-mask:var(--ico) center/contain no-repeat; mask:var(--ico) center/contain no-repeat; }
 .i-mark-github { --ico:url("ico-mark-github.svg"); }
 .i-container { --ico:url("ico-container.svg"); }
 .i-code { --ico:url("ico-code.svg"); }
@@ -27,7 +28,7 @@ a { color:var(--link); }
 .i-check-circle-fill { --ico:url("ico-check-circle-fill.svg"); }
 .i-star-fill.i-aan, .i-check-circle-fill.i-aan, .merkknop[aria-pressed="true"] .i-uit { display:none; }
 .merkknop[aria-pressed="true"] .i-aan { display:block; }
-.knop.ikoon.bezig .ico { animation:draai 1s linear infinite; }
+.knop.bezig .ico { animation:draai 1s linear infinite; }
 @keyframes draai { to { transform:rotate(360deg); } }
 .knop:disabled { opacity:.5; cursor:default; }
 .veld { font:inherit; color:var(--text); background:var(--field); border:1px solid var(--line); border-radius:10px; height:40px; padding:0 11px; min-width:0; }
@@ -72,7 +73,7 @@ main { margin-top:20px; }
 .pil.nieuw { background:#1d4580; color:#fff; }
 .pil.merk { background:var(--warnbg); color:var(--warntext); }
 .filters select { max-width:100%; }
-.merkknop[aria-pressed="true"] { background:#1d4580; border-color:#1d4580; color:#fff; }
+.merkknop[aria-pressed="true"] { border-color:var(--muted); font-weight:700; }
 .knoppen + .knoppen { margin-top:10px; }
 .card .raster .app { background:var(--field); }
 .card .raster p { margin:0; }

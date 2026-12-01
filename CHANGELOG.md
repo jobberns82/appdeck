@@ -1,5 +1,8 @@
 # Wijzigingen
 
+## 1.7.1
+- Knoppen op de app-pagina kleiner, in één kleur en met naam naast het icoon.
+
 ## 1.7.0
 - Knoppen op de app-pagina zijn icoontjes op één rij, met het GitHub-logo.
 
