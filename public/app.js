@@ -13,14 +13,15 @@ const terugNaar = () => weergave === "etalage" ? "#/" : "#/" + weergave;
 const releaseLabel = a => `${a.versie.slice(0, 20)} · ${datum(a.vdatum)}`;
 const opDatum = (a, b) => b.vdatum.localeCompare(a.vdatum) || b.sterren - a.sterren;
 // rij: volgorde op de etalage, orde: volgorde op het eigen tabblad
-// de 120 populairste apps, verdeeld over 10 dagen: elke dag 12 andere, van hoog tot laag
-const POPULAIR_PER_DAG = 12, POPULAIR_DAGEN = 10;
+// de 120 populairste apps, verdeeld in 10 groepjes van 12: elke dag staat een ander groepje vooraan
+const POPULAIR_PER_DAG = 12, POPULAIR_DAGEN = 10, PER_RIJ = 24;
 function populairVandaag(l) {
   const nu = new Date(), dag = Date.UTC(nu.getFullYear(), nu.getMonth(), nu.getDate()) / 864e5;
-  return l.slice(0, POPULAIR_PER_DAG * POPULAIR_DAGEN).filter((a, i) => i % POPULAIR_DAGEN === dag % POPULAIR_DAGEN);
+  const beurt = i => (i % POPULAIR_DAGEN - dag % POPULAIR_DAGEN + POPULAIR_DAGEN) % POPULAIR_DAGEN;
+  return l.slice(0, POPULAIR_PER_DAG * POPULAIR_DAGEN).map((a, i) => [beurt(i), i, a]).sort((x, y) => x[0] - y[0] || x[1] - y[1]).map(x => x[2]);
 }
 const LIJSTEN = {
-  populair: { naam: "Populair op GitHub", uitleg: "Elke dag een andere selectie uit de 120 apps met de meeste sterren op GitHub. Sterren meten populariteit, niet kwaliteit.",
+  populair: { naam: "Populair op GitHub", uitleg: "De 120 apps met de meeste sterren op GitHub. Elke dag staan er andere vooraan. Sterren meten populariteit, niet kwaliteit.",
     past: a => a.status === "actief" && a.sterren > 0, orde: (a, b) => b.sterren - a.sterren || a.id.localeCompare(b.id), dagelijks: true, label: a => `★ ${getal(a.sterren)}` },
   groot: { naam: "Grote updates", uitleg: "Nieuwe hoofdversies (zoals 3.0) van de afgelopen 90 dagen.",
     past: a => /^v?[1-9]\d{0,2}\.0(\.0)?$/.test(a.versie) && dagenOud(a.vdatum) <= 90, rij: (a, b) => b.sterren - a.sterren, orde: opDatum, label: releaseLabel },
@@ -50,19 +51,42 @@ function uitgelicht() {
     <span class="kort"${a.nl ? "" : ' lang="en"'}>${esc(a.kort)}</span><span class="knop primair">Bekijken</span></span>
     <span class="plaat">${logo(a, "groot")}<img class="dek" src="${esc(a.beeld)}" alt="Screenshot van ${esc(a.naam)}" referrerpolicy="no-referrer"></span></a>`;
 }
+const rijStand = {};  // hoe ver er in elke rij is gebladerd
+function rijKnoppen(vak) {
+  const baan = vak.querySelector(".baan");
+  if (!baan || !baan.clientWidth) return;
+  const [terug, verder] = vak.querySelectorAll(".pijl");
+  terug.disabled = baan.scrollLeft < 2;
+  verder.disabled = baan.scrollLeft + baan.clientWidth >= baan.scrollWidth - 2;
+  vak.querySelector(".pijlen").classList.toggle("hidden", terug.disabled && verder.disabled);
+}
+function herstelRijen() {
+  document.querySelectorAll("#etalage .rijvak").forEach(vak => {
+    const baan = vak.querySelector(".baan");
+    if (baan) baan.scrollLeft = rijStand[vak.dataset.rij] || 0;
+    rijKnoppen(vak);
+  });
+}
 function tekenEtalage() {
-  const rij = (titel, link, l, label, leeg) => l.length || leeg ? `<section class="rijvak"><div class="rijkop"><h2>${titel}</h2>${l.length ? `<a href="${link}">Alles bekijken (${getal(l.length)})</a>` : ""}</div>
-    ${l.length ? `<div class="vitrines">${l.slice(0, 4).map(a => vitrine(a, label(a))).join("")}</div>` : `<p class="muted">${leeg}</p>`}</section>` : "";
+  const rij = (k, titel, link, l, label, leeg) => l.length || leeg ? `<section class="rijvak" data-rij="${k}"><div class="rijkop"><h2>${titel}</h2>${l.length ? `<span class="rijknoppen"><a href="${link}">Alles bekijken (${getal(l.length)})</a>
+      <span class="pijlen"><button type="button" class="pijl" data-richting="-1" aria-label="${titel}: vorige">&lsaquo;</button><button type="button" class="pijl" data-richting="1" aria-label="${titel}: volgende">&rsaquo;</button></span></span>` : ""}</div>
+    ${l.length ? `<div class="baan">${l.slice(0, PER_RIJ).map(a => vitrine(a, label(a))).join("")}</div>` : `<p class="muted">${leeg}</p>`}</section>` : "";
   const nieuw = apps.filter(a => a.nieuw).sort((a, b) => b.sterren - a.sterren);
   $("etalage").innerHTML = apps.length ? uitgelicht()
-    + Object.entries(LIJSTEN).map(([k, v]) => {
-      const alle = kies(k, v.rij);
-      return rij(v.naam, "#/" + k, alle, v.label, k === "stijgers" ? stijgersWachten() : "");
-    }).join("")
-    + (nieuw.length ? `<section class="rijvak"><div class="rijkop"><h2>Nieuw deze week</h2><a href="#/alle" id="allesNieuw">Alles bekijken (${nieuw.length})</a></div><div class="vitrines">${nieuw.slice(0, 4).map(a => vitrine(a, a.cats.join(", "))).join("")}</div></section>` : "")
+    + Object.entries(LIJSTEN).map(([k, v]) => rij(k, v.naam, "#/" + k, kies(k, v.rij), v.label, k === "stijgers" ? stijgersWachten() : "")).join("")
+    + rij("nieuw", "Nieuw deze week", "#/alle", nieuw, a => a.cats.join(", "))
     : '<div class="leeg">De bronnen worden opgehaald. Dit duurt de eerste keer een paar minuten.</div>';
-  if ($("allesNieuw")) $("allesNieuw").onclick = () => { $("bron").value = "nieuw"; nieuwStand(); };
+  const allesNieuw = document.querySelector('[data-rij="nieuw"] a[href="#/alle"]');
+  if (allesNieuw) allesNieuw.onclick = () => { $("bron").value = "nieuw"; nieuwStand(); };
+  document.querySelectorAll("#etalage .rijvak").forEach(vak => {
+    const baan = vak.querySelector(".baan");
+    if (!baan) return;
+    baan.onscroll = () => { if (baan.clientWidth) rijStand[vak.dataset.rij] = baan.scrollLeft; rijKnoppen(vak); };
+    vak.querySelectorAll(".pijl").forEach(p => p.onclick = () => baan.scrollBy({ left: p.dataset.richting * (baan.clientWidth + 12), behavior: "smooth" }));
+  });
+  herstelRijen();
 }
+addEventListener("resize", () => document.querySelectorAll("#etalage .rijvak").forEach(rijKnoppen));
 let apps = [], info = {}, getoond = PER_KEER, huidig = null, composeNr = 0, beeldNr = 0, scrollPos = 0, peil = null;
 
 async function api(pad, body) {
@@ -350,6 +374,7 @@ function route() {
     $("view-detail").innerHTML = "";
     const v = LIJSTEN[h.slice(2)] || h === "#/alle" ? h.slice(2) : "etalage";
     if (v !== weergave) { weergave = v; getoond = PER_KEER; scrollPos = 0; tekenLijst(); }
+    if (v === "etalage") herstelRijen();
     scrollTo(0, scrollPos);
   }
   if (set) document.querySelector("#view-instellingen .terug").href = terugNaar();

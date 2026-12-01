@@ -1,5 +1,9 @@
 # Wijzigingen
 
+## 1.6.0
+- Bladeren door de rijen op de etalage met pijltjes of vegen.
+- Populair op GitHub toont alle 120 apps, met elke dag andere vooraan.
+
 ## 1.5.0
 - Populair op GitHub: rij op de etalage en eigen tabblad, elke dag een andere selectie.
 

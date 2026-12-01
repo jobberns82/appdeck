@@ -79,10 +79,19 @@ main { margin-top:20px; }
 .held .plaat { aspect-ratio:auto; min-height:300px; background:rgba(255,255,255,.12); }
 .dek { position:absolute; inset:0; width:100%; height:100%; object-fit:cover; object-position:top center; }
 .rijvak { margin-bottom:22px; }
-.rijkop { display:flex; justify-content:space-between; align-items:baseline; gap:12px; margin-bottom:10px; }
+.rijkop { display:flex; justify-content:space-between; align-items:center; gap:12px; margin-bottom:10px; }
 .rijkop h2 { margin:0; }
 .rijkop a { font-size:13px; text-decoration:none; }
 .vitrines { display:grid; grid-template-columns:repeat(auto-fill,minmax(250px,1fr)); gap:12px; }
+.rijknoppen { display:flex; align-items:center; gap:12px; }
+.pijlen { display:flex; gap:6px; }
+.pijl { font:inherit; font-size:20px; line-height:1; width:34px; height:34px; border-radius:999px; border:1px solid var(--line); background:var(--card); color:var(--text); cursor:pointer; }
+.pijl:hover:not(:disabled) { border-color:var(--accent); }
+.pijl:disabled { opacity:.35; cursor:default; }
+.baan { display:grid; grid-auto-flow:column; grid-auto-columns:calc((100% - 36px) / 4); gap:12px; overflow-x:auto; scroll-snap-type:x mandatory; scrollbar-width:none; }
+.baan::-webkit-scrollbar { display:none; }
+.baan .vit { scroll-snap-align:start; }
+@media (max-width:1050px) { .baan { grid-auto-columns:calc((100% - 24px) / 3); } }
 .vit { display:flex; flex-direction:column; background:var(--card); border:1px solid var(--line); border-radius:16px; overflow:hidden; text-decoration:none; color:var(--text); min-width:0; }
 .vit:hover { border-color:var(--accent); }
 .vittekst { display:flex; flex-direction:column; align-items:flex-start; gap:6px; padding:12px 14px 14px; flex:1; min-width:0; }
@@ -139,8 +148,7 @@ pre { flex:1 1 auto; min-height:140px; overflow:auto; margin:0; background:#0f1b
   .held { grid-template-columns:minmax(0,1fr); }
   .held .plaat { min-height:0; aspect-ratio:16/9; order:-1; }
   .heldtekst { padding:20px; }
-  .rijvak .vitrines { display:flex; overflow-x:auto; scroll-snap-type:x mandatory; padding-bottom:6px; }
-  .rijvak .vit { flex:0 0 78%; scroll-snap-align:start; }
+  .baan { grid-auto-columns:78%; }
   .kopknoppen { flex-basis:100%; }
   .kopknoppen .veld { max-width:none; }
   .filters .veld { flex:1 1 100%; }
