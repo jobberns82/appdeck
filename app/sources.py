@@ -64,6 +64,7 @@ def lees_awesome(bestanden):
             if not d.get("name"):
                 continue
             rel = d.get("current_release") or {}
+            maanden = {str(k): v for k, v in (d.get("commit_history") or {}).items()}
             uit.append({
                 "naam": str(d["name"]),
                 "en": str(d.get("description") or ""),
@@ -78,6 +79,7 @@ def lees_awesome(bestanden):
                 "versie": str(rel.get("tag") or ""),
                 "versie_datum": str(rel.get("published_at") or ""),
                 "docker": "Docker" in (d.get("platforms") or []),
+                "commits": sum(int(maanden[m] or 0) for m in sorted(maanden)[-3:]),
             })
         except Exception as e:
             print("awesome overgeslagen:", naam, e)

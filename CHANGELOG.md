@@ -1,5 +1,10 @@
 # Wijzigingen
 
+## 1.4.0
+- Etalage als startpagina, met elke dag een uitgelichte app.
+- Tabbladen: Grote updates, Verse releases, Stijgers en Meest actief.
+- Na een update van Appdeck worden de bronnen meteen opnieuw opgehaald.
+
 ## 1.3.0
 - Gerelateerde apps onder elke app.
 - LinuxServer.io als extra bron, met compose opgebouwd uit hun gegevens.

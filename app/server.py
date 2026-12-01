@@ -1,5 +1,6 @@
 """Appdeck: Nederlandstalige ontdekgids voor selfhosted apps."""
 import gzip, hashlib, hmac, json, mimetypes, os, re, secrets, threading, time, unicodedata
+from datetime import date, timedelta
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -19,6 +20,7 @@ VERVERS = 24 * 3600
 TEST_AANTAL = 10
 NIEUW_DAGEN = 7
 MERKEN = ("interessant", "heb")
+GROEI_DAGEN, GROEI_MINIMAAL = 30, 6
 BACKUP_BEWAAR = 14
 BACKUP_NAAM = re.compile(r"appdeck-\d{8}-\d{6}(-\d+)?\.json")
 TEKSTVELDEN = ("kort", "wat", "voor", "alternatief", "letop", "datum", "model", "bronhash")
@@ -95,7 +97,10 @@ class Gids:
         self.kosten = {"totaal": 0.0, "aanroepen": 0, **lees("kosten.json", {})}
         self.taak = {"bezig": False, "soort": "", "klaar": 0, "totaal": 0, "kosten": 0.0, "melding": "", "fouten": 0}
         self.stoppen = threading.Event()
+        self.verouderd = cat.get("versie") != VERSIE  # na een update meteen opnieuw ophalen
         self.merken = lees("merken.json", {})
+        self.sterren = lees("sterren.json", {})  # dagelijkse stand van de GitHub-sterren
+        self.basis, self.groei_sinds = {}, ""
         self.gezien = lees("gezien.json", {})
         self.bijhouden()
 
@@ -104,6 +109,7 @@ class Gids:
         with self.slot:
             if not self.apps:
                 return
+            self.meet_sterren()
             nu = time.time() if self.gezien else 0  # de eerste lijst is het uitgangspunt, niet "nieuw"
             nieuw = {}
             for a in self.apps.values():
@@ -128,6 +134,19 @@ class Gids:
     @staticmethod
     def tkey(a):
         return S.sleutel(a["naam"]) + "|" + S.github_repo(a["bron"]).lower()
+
+    def meet_sterren(self, vandaag=None):
+        """Bewaart een keer per dag de sterren, om de stijgers te kunnen berekenen."""
+        vandaag = vandaag or date.today()
+        with self.slot:
+            if vandaag.isoformat() not in self.sterren:
+                self.sterren[vandaag.isoformat()] = {self.tkey(a): a["sterren"] for a in self.apps.values() if a["sterren"]}
+                grens = (vandaag - timedelta(days=GROEI_DAGEN)).isoformat()
+                self.sterren = {d: v for d, v in self.sterren.items() if d >= grens}
+                schrijf("sterren.json", self.sterren)
+            oudste = min(self.sterren)
+            genoeg = (vandaag - date.fromisoformat(oudste)).days >= GROEI_MINIMAAL
+            self.basis, self.groei_sinds = (self.sterren[oudste], oudste) if genoeg else ({}, "")
 
     def api_sleutel(self):
         return self.inst["sleutel"] or os.environ.get("ANTHROPIC_API_KEY", "")
@@ -162,7 +181,7 @@ class Gids:
                     self.apps = {a["id"]: a for a in apps}
                     self.bijgewerkt = time.time()
                     self.fouten = fouten
-                    schrijf("catalogus.json", {"apps": apps, "bijgewerkt": self.bijgewerkt, "fouten": fouten})
+                    schrijf("catalogus.json", {"apps": apps, "bijgewerkt": self.bijgewerkt, "fouten": fouten, "versie": VERSIE})
                     ids = lambda lijst: {s["id"] for a in lijst for s in a["stores"]}
                     self.bijhouden(ids(apps) - ids(oud) if oud else set())
             else:
@@ -175,12 +194,15 @@ class Gids:
 
     def klok(self):
         while True:
-            if time.time() - self.bijgewerkt > VERVERS or not self.apps:
+            if time.time() - self.bijgewerkt > VERVERS or not self.apps or self.verouderd:
+                self.verouderd = False
                 try:
                     self.ververs()
                 except Exception as e:
                     print("Verversen mislukt:", e)
             try:
+                if self.apps:
+                    self.meet_sterren()
                 self.auto_backup()
             except Exception as e:
                 print("Back-up mislukt:", e)
@@ -251,7 +273,10 @@ class Gids:
                 "nl": bool(t), "cats": a["categorieen"], "sterren": a["sterren"], "bijgewerkt": a["bijgewerkt"],
                 "status": S.status(a), "stores": [s["id"] for s in a["stores"]], "docker": a["docker"],
                 "alts": alternatieven(a, t), "en": a["en"], "merk": self.merken.get(k, []),
-                "nieuw": time.time() - self.gezien.get(k, 0) < NIEUW_DAGEN * 86400}
+                "nieuw": time.time() - self.gezien.get(k, 0) < NIEUW_DAGEN * 86400,
+                "versie": a.get("versie", ""), "vdatum": a.get("versie_datum", ""), "commits": a.get("commits", 0),
+                "groei": a["sterren"] - self.basis[k] if a["sterren"] and k in self.basis else 0,
+                "beeld": (a.get("screenshots") or [""])[0]}
 
     def lijst(self):
         with self.slot:
@@ -469,7 +494,7 @@ class Gids:
                     "budget": self.inst["budget"], "goedgekeurd": self.inst["goedgekeurd"], "kosten": self.kosten,
                     "per_app": gem, "schatting_rest": gem * (n - met) if gem else None, "taak": self.taak,
                     "updates": {"zonder": n - met, "gewijzigd": gew, "schatting": gem * (n - met + gew) if gem else None},
-                    "model": ai.MODEL, "opslag": os.access(DATA, os.W_OK) if DATA.exists() else False}
+                    "groei_sinds": self.groei_sinds, "model": ai.MODEL, "opslag": os.access(DATA, os.W_OK) if DATA.exists() else False}
 
 
 GIDS = None

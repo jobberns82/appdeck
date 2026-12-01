@@ -39,7 +39,10 @@
 
   <main>
     <section id="view-lijst">
-      <div class="filters">
+      <nav id="tabbladen" class="tabbladen" aria-label="Lijsten"><a href="#/">Etalage</a><a href="#/alle">Alle apps</a><a href="#/groot">Grote updates</a><a href="#/releases">Verse releases</a><a href="#/stijgers">Stijgers</a><a href="#/actief">Meest actief</a></nav>
+      <div id="etalage"></div>
+      <p id="lijstkop" class="muted hidden"></p>
+      <div id="filters" class="filters hidden">
         <select id="cat" class="veld" aria-label="Categorie"></select>
         <select id="alt" class="veld" aria-label="Alternatief voor"></select>
         <select id="bron" class="veld" aria-label="Filter">
@@ -61,7 +64,7 @@
         <span id="telling" class="muted"></span>
       </div>
       <div id="melding"></div>
-      <div id="raster" class="raster"></div>
+      <div id="raster" class="raster hidden"></div>
       <div class="meer"><button id="meer" class="knop hidden">Meer tonen</button></div>
     </section>
     <section id="view-detail" class="hidden"></section>

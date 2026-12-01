@@ -6,7 +6,52 @@ const STATUS = { actief: "Actief onderhouden", rustig: "Rustig", stil: "Lang nie
 const PER_KEER = 60;
 const MERK = { interessant: "Interessant", heb: "Heb ik al" };
 const plat = t => t.toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f'\u2019-]/g, "");
-let laatstGehaald = 0;
+let laatstGehaald = 0, weergave = "etalage";
+const dagenOud = d => d ? (Date.now() - new Date(d)) / 864e5 : Infinity;
+const getal = n => n.toLocaleString("nl-NL");
+const terugNaar = () => weergave === "etalage" ? "#/" : "#/" + weergave;
+const releaseLabel = a => `${a.versie.slice(0, 20)} · ${datum(a.vdatum)}`;
+const opDatum = (a, b) => b.vdatum.localeCompare(a.vdatum) || b.sterren - a.sterren;
+// rij: volgorde op de etalage, orde: volgorde op het eigen tabblad
+const LIJSTEN = {
+  groot: { naam: "Grote updates", uitleg: "Nieuwe hoofdversies (zoals 3.0) van de afgelopen 90 dagen.",
+    past: a => /^v?[1-9]\d{0,2}\.0(\.0)?$/.test(a.versie) && dagenOud(a.vdatum) <= 90, rij: (a, b) => b.sterren - a.sterren, orde: opDatum, label: releaseLabel },
+  releases: { naam: "Verse releases", uitleg: "Apps met een nieuwe versie in de afgelopen 30 dagen.",
+    past: a => a.versie && dagenOud(a.vdatum) <= 30, rij: (a, b) => b.sterren - a.sterren, orde: opDatum, label: releaseLabel },
+  stijgers: { naam: "Stijgers", uitleg: "Apps die de meeste sterren op GitHub winnen.",
+    past: a => a.groei > 0, orde: (a, b) => b.groei - a.groei, label: a => `+${getal(a.groei)} sterren` },
+  actief: { naam: "Meest actief", uitleg: "Apps met de meeste wijzigingen in de code in de afgelopen drie maanden.",
+    past: a => a.commits > 0, orde: (a, b) => b.commits - a.commits, label: a => `${getal(a.commits)} wijzigingen` },
+};
+const kies = (k, orde) => apps.filter(a => a.status !== "gearchiveerd" && LIJSTEN[k].past(a)).sort(orde || LIJSTEN[k].orde);
+const vitrine = (a, label) => `<a class="vit" href="#/app/${encodeURIComponent(a.id)}">
+    <span class="plaat">${logo(a, "groot")}${a.beeld ? `<img class="dek" src="${esc(a.beeld)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ""}</span>
+    <span class="vittekst"><span class="naam">${esc(a.naam)}</span><span class="kort"${a.nl ? "" : ' lang="en"'}>${esc(a.kort)}</span><span class="merkje">${esc(label)}</span></span></a>`;
+const stijgersWachten = () => info.groei_sinds ? "Nog geen stijgers sinds de eerste meting." : "Appdeck meet nu elke dag de sterren. De eerste stijgers verschijnen na ongeveer een week.";
+
+function uitgelicht() {
+  // elke dag een andere populaire, actieve app met een screenshot
+  const keuze = apps.filter(a => a.beeld && a.status === "actief" && !a.merk.includes("heb")).sort((a, b) => b.sterren - a.sterren).slice(0, 40);
+  if (!keuze.length) return "";
+  const a = keuze[Math.floor(Date.now() / 864e5) % keuze.length];
+  return `<a class="held" href="#/app/${encodeURIComponent(a.id)}">
+    <span class="heldtekst"><span class="boven">Uitgelicht vandaag</span><span class="heldkop">${logo(a, "groot")}<span class="heldnaam">${esc(a.naam)}</span></span>
+    <span class="kort"${a.nl ? "" : ' lang="en"'}>${esc(a.kort)}</span><span class="knop primair">Bekijken</span></span>
+    <span class="plaat">${logo(a, "groot")}<img class="dek" src="${esc(a.beeld)}" alt="Screenshot van ${esc(a.naam)}" referrerpolicy="no-referrer"></span></a>`;
+}
+function tekenEtalage() {
+  const rij = (titel, link, l, label, leeg) => l.length || leeg ? `<section class="rijvak"><div class="rijkop"><h2>${titel}</h2>${l.length ? `<a href="${link}">Alles bekijken (${getal(l.length)})</a>` : ""}</div>
+    ${l.length ? `<div class="vitrines">${l.slice(0, 4).map(a => vitrine(a, label(a))).join("")}</div>` : `<p class="muted">${leeg}</p>`}</section>` : "";
+  const nieuw = apps.filter(a => a.nieuw).sort((a, b) => b.sterren - a.sterren);
+  $("etalage").innerHTML = apps.length ? uitgelicht()
+    + Object.entries(LIJSTEN).map(([k, v]) => {
+      const alle = kies(k, v.rij);
+      return rij(v.naam, "#/" + k, alle, v.label, k === "stijgers" ? stijgersWachten() : "");
+    }).join("")
+    + (nieuw.length ? `<section class="rijvak"><div class="rijkop"><h2>Nieuw deze week</h2><a href="#/alle" id="allesNieuw">Alles bekijken (${nieuw.length})</a></div><div class="vitrines">${nieuw.slice(0, 4).map(a => vitrine(a, a.cats.join(", "))).join("")}</div></section>` : "")
+    : '<div class="leeg">De bronnen worden opgehaald. Dit duurt de eerste keer een paar minuten.</div>';
+  if ($("allesNieuw")) $("allesNieuw").onclick = () => { $("bron").value = "nieuw"; nieuwStand(); };
+}
 let apps = [], info = {}, getoond = PER_KEER, huidig = null, composeNr = 0, beeldNr = 0, scrollPos = 0, peil = null;
 
 async function api(pad, body) {
@@ -30,7 +75,7 @@ document.addEventListener("error", e => {
   if (e.target.tagName !== "IMG" || e.target.id === "groot") return;
   const knop = e.target.closest(".shots button");
   if (knop) { const vak = knop.parentElement; knop.remove(); if (!vak.children.length) vak.closest(".card").remove(); }
-  else if (e.target.closest(".logo")) e.target.remove();
+  else if (e.target.closest(".logo") || e.target.classList.contains("dek")) e.target.remove();
 }, true);
 
 // ---------- overzicht ----------
@@ -53,6 +98,23 @@ const appKaart = a => `<a class="app" href="#/app/${encodeURIComponent(a.id)}">
     <span class="appkop">${logo(a)}<span class="krimp"><div class="naam">${esc(a.naam)}</div><div class="sub">${esc(a.alts.length ? "Alternatief voor " + a.alts.join(", ") : a.cats.join(", "))}</div></span></span>
     <p class="kort"${a.nl ? "" : ' lang="en"'}>${esc(a.kort)}</p><span class="pillen">${pillen(a)}</span></a>`;
 function tekenLijst() {
+  const eigen = LIJSTEN[weergave];
+  $("etalage").classList.toggle("hidden", weergave !== "etalage");
+  $("filters").classList.toggle("hidden", weergave !== "alle");
+  $("lijstkop").classList.toggle("hidden", !eigen);
+  $("raster").classList.toggle("hidden", weergave === "etalage");
+  $("raster").classList.toggle("vitrines", !!eigen);
+  $("raster").classList.toggle("raster", !eigen);
+  document.querySelectorAll("#tabbladen a").forEach(t => t.classList.toggle("aan", t.getAttribute("href") === terugNaar()));
+  if (weergave === "etalage") { $("meer").classList.add("hidden"); return tekenEtalage(); }
+  if (eigen) {
+    const l = kies(weergave);
+    $("lijstkop").textContent = eigen.uitleg + (weergave === "stijgers" && info.groei_sinds ? ` Gemeten sinds ${datum(info.groei_sinds)}.` : "");
+    $("raster").innerHTML = l.slice(0, getoond).map(a => vitrine(a, eigen.label(a))).join("")
+      || `<div class="leeg">${weergave === "stijgers" ? stijgersWachten() : "Nog niets te tonen."}</div>`;
+    $("meer").classList.toggle("hidden", l.length <= getoond);
+    return;
+  }
   const l = gefilterd();
   $("telling").textContent = `${l.length.toLocaleString("nl-NL")} apps`;
   $("raster").innerHTML = l.slice(0, getoond).map(appKaart).join("")
@@ -90,7 +152,7 @@ async function laad() {
 // ---------- detail ----------
 async function tekenDetail(id) {
   const v = $("view-detail");
-  v.innerHTML = '<a href="#/" class="terug">&larr; Terug naar het overzicht</a><div class="card muted">Laden…</div>';
+  v.innerHTML = `<a href="${terugNaar()}" class="terug">&larr; Terug naar het overzicht</a><div class="card muted">Laden…</div>`;
   let a;
   try { a = await api("/api/app/" + encodeURIComponent(id)); }
   catch (e) { v.querySelector(".card").textContent = e.message; return; }
@@ -109,7 +171,7 @@ async function tekenDetail(id) {
   const feiten = [["Categorie", a.cats.join(", ")], ["Laatste activiteit", datum(a.bijgewerkt)],
     ["Laatste versie", a.versie ? `${a.versie}${a.versie_datum ? ` (${datum(a.versie_datum)})` : ""}` : "onbekend"],
     ["Licentie", a.licenties.join(", ") || "onbekend"], ["Sterren op GitHub", a.sterren ? a.sterren.toLocaleString("nl-NL") : "onbekend"], ["Docker", a.docker || a.composes.length ? "Ja" : "Niet vermeld"]];
-  v.innerHTML = `<a href="#/" class="terug">&larr; Terug naar het overzicht</a>
+  v.innerHTML = `<a href="${terugNaar()}" class="terug">&larr; Terug naar het overzicht</a>
   <div class="card"><div class="dkop">${logo(a, "groot")}<div><h3>${esc(a.naam)}</h3><div class="pillen">${pillen(a)}</div></div></div>
     <div class="knoppen">
       <button class="knop primair" id="composeKnop" ${a.composes.length ? "" : "disabled"}>${a.composes.length ? "Compose" : "Geen compose gevonden"}</button>
@@ -273,10 +335,16 @@ function route() {
   $("composeModal").classList.add("hidden"); $("beeld").classList.add("hidden");
   if (detail) { tekenDetail(decodeURIComponent(h.slice(6))); scrollTo(0, 0); }
   else if (set) { tekenInstellingen(); tekenBackups(); scrollTo(0, 0); }
-  else { $("view-detail").innerHTML = ""; scrollTo(0, scrollPos); }
+  else {
+    $("view-detail").innerHTML = "";
+    const v = LIJSTEN[h.slice(2)] || h === "#/alle" ? h.slice(2) : "etalage";
+    if (v !== weergave) { weergave = v; getoond = PER_KEER; scrollPos = 0; tekenLijst(); }
+    scrollTo(0, scrollPos);
+  }
+  if (set) document.querySelector("#view-instellingen .terug").href = terugNaar();
 }
 addEventListener("hashchange", () => info.versie && route());
-function opnieuw() { getoond = PER_KEER; scrollPos = 0; if (location.hash && location.hash !== "#/") location.hash = "#/"; tekenLijst(); }
+function opnieuw() { getoond = PER_KEER; scrollPos = 0; if (location.hash !== "#/alle") location.hash = "#/alle"; else tekenLijst(); }
 const nieuwStand = () => $("nieuwKnop").classList.toggle("aan", $("bron").value === "nieuw");
 $("zoek").oninput = $("cat").onchange = $("alt").onchange = $("orde").onchange = opnieuw;
 $("bron").onchange = () => { nieuwStand(); opnieuw(); };

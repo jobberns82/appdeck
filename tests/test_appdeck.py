@@ -200,6 +200,21 @@ class Backup(Extra):
         self.assertTrue(g.herstel({"iets": 1})[0])
         self.assertTrue(g.herstel({"teksten": {"x": "fout"}})[0])
 
+    def test_stijgers_en_commits(self):
+        w = S.lees_awesome([("a.yml", AW[0][1] + b"stargazers_count: 100\ncommit_history: {2026-07: 50, 2026-09: 1, 2026-10: 2, 2026-11: 3}\n")])
+        self.assertEqual(w[0]["commits"], 6)
+        g = self.gids()
+        a = next(iter(g.apps.values()))
+        g.sterren = {}
+        a["sterren"] = 100
+        g.meet_sterren(date(2026, 11, 1))
+        self.assertEqual(g.groei_sinds, "")
+        a["sterren"] = 130
+        g.meet_sterren(date(2026, 11, 10))
+        self.assertEqual((g.groei_sinds, g.kaart(a)["groei"]), ("2026-11-01", 30))
+        g.meet_sterren(date(2027, 1, 1))
+        self.assertEqual(list(g.sterren), ["2027-01-01"])
+
     def test_gerelateerd(self):
         g = self.gids()
         a = next(iter(g.apps.values()))

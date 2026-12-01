@@ -7,6 +7,7 @@ Nederlandstalige ontdekgids voor selfhosted apps. Appdeck installeert niets en h
 - Eigen markeringen (Interessant, Heb ik al) en nieuwe apps van deze week
 - Updates van de uitleg met vooraf een kostenschatting
 - Gerelateerde apps
+- Etalage met grote updates, verse releases, stijgers en meest actieve apps
 - Dagelijkse back-up in `/data/backups` (of de map uit `BACKUP_DIR`)
 - Per app: Nederlandse uitleg, screenshots, compose (kopiëren of downloaden) en een link naar GitHub
 - Nederlandse uitleg via de Claude API (Haiku), met kostenteller en budget per keer
