@@ -1,5 +1,8 @@
 # Wijzigingen
 
+## 1.0.2
+- Knop "Credits opwaarderen" bij Instellingen, direct naar de betaalpagina van de Claude Console.
+
 ## 1.0.1
 - BigBear verwijderd als bron: de GitHub-repo is niet meer bereikbaar.
 
