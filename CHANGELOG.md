@@ -1,5 +1,8 @@
 # Wijzigingen
 
+## 1.1.1
+- Safari ziet de zoekbalk niet meer als onderdeel van een wachtwoordformulier.
+
 ## 1.1.0
 - Zoeken in de volledige beschrijving en de Nederlandse uitleg, treffers in de naam eerst.
 - Een onderbroken vertaaltaak gaat na een herstart verder; nieuwe teksten verschijnen zonder herladen.

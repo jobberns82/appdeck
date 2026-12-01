@@ -17,6 +17,7 @@ a { color:var(--link); }
 .knop:disabled { opacity:.5; cursor:default; }
 .veld { font:inherit; color:var(--text); background:var(--field); border:1px solid var(--line); border-radius:10px; height:40px; padding:0 11px; min-width:0; }
 .veld.breed { flex:1 1 220px; }
+.veld.verborgen:not(:placeholder-shown) { -webkit-text-security:disc; }
 .veld.smal { width:90px; }
 
 .login { position:fixed; inset:0; display:flex; flex-direction:column; align-items:center; padding:20px 20px 12vh; overflow:auto; background:var(--bg); }

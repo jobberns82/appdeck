@@ -224,6 +224,8 @@ async function actie(pad, body, melding) {
   try { info = await api(pad, body); if (melding) toast(melding); if (pad === "/api/ververs") info = await api("/api/status"); tekenInstellingen(); if (info.taak.bezig || info.bezig_bronnen) volg(); return true; }
   catch (e) { toast(e.message, true); tekenInstellingen(); return false; }
 }
+// geen wachtwoordveld, anders houdt Safari de zoekbalk voor een gebruikersnaam
+if (!CSS.supports("-webkit-text-security", "disc")) $("sleutel").type = "password";
 $("sleutelOp").onclick = async () => { if (!$("sleutel").value.trim()) return toast("Plak eerst je sleutel in het veld.", true); if (await actie("/api/instellingen", { sleutel: $("sleutel").value }, "Sleutel opgeslagen")) $("sleutel").value = ""; };
 $("sleutelWis").onclick = () => confirm("API-sleutel verwijderen uit Appdeck?") && actie("/api/instellingen", { sleutel: "" }, "Sleutel verwijderd");
 $("budgetOp").onclick = () => actie("/api/instellingen", { budget: $("budget").value }, "Budget opgeslagen");

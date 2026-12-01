@@ -32,7 +32,7 @@
   <header class="kop">
     <a class="titel" href="#/"><img src="/logo.svg" alt=""><h1>Appdeck</h1></a>
     <div class="kopknoppen">
-      <input id="zoek" class="veld" type="search" placeholder="Zoeken, bijvoorbeeld foto's" aria-label="Zoeken">
+      <input id="zoek" class="veld" type="search" name="search" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="Zoeken, bijvoorbeeld foto's" aria-label="Zoeken">
       <a id="setKnop" class="knop ikoon" href="#/instellingen" title="Instellingen" aria-label="Instellingen"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h10M18 6h2M4 12h2M10 12h10M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg></a>
     </div>
   </header>
@@ -69,7 +69,7 @@
       <div class="card">
         <h2>Claude API-sleutel</h2>
         <p class="muted" id="sleutelInfo"></p>
-        <div class="rij"><input id="sleutel" class="veld breed" type="password" placeholder="sk-ant-..." autocomplete="off"><button id="sleutelOp" class="knop primair">Opslaan</button><button id="sleutelWis" class="knop">Verwijderen</button></div>
+        <div class="rij"><input id="sleutel" class="veld breed verborgen" type="text" name="api-token" placeholder="sk-ant-..." autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false"><button id="sleutelOp" class="knop primair">Opslaan</button><button id="sleutelWis" class="knop">Verwijderen</button></div>
       </div>
       <div class="card">
         <h2>Credits</h2>
