@@ -27,3 +27,5 @@ Appdeck is bedoeld voor je eigen netwerk. Zet je hem toch online, doe dat alleen
 - [awesome-selfhosted-data](https://github.com/awesome-selfhosted/awesome-selfhosted-data), CC BY-SA 3.0
 - [CasaOS-AppStore](https://github.com/IceWhaleTech/CasaOS-AppStore), Apache-2.0
 - [LinuxServer.io](https://www.linuxserver.io), gegevens via api.linuxserver.io
+
+Iconen: GitHub Octicons (MIT, zie `public/ico-LICENTIE.txt`).

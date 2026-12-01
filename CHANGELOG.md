@@ -1,5 +1,8 @@
 # Wijzigingen
 
+## 1.7.0
+- Knoppen op de app-pagina zijn icoontjes op één rij, met het GitHub-logo.
+
 ## 1.6.0
 - Bladeren door de rijen op de etalage met pijltjes of vegen.
 - Populair op GitHub toont alle 120 apps, met elke dag andere vooraan.
