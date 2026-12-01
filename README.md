@@ -2,7 +2,7 @@
 
 Nederlandstalige ontdekgids voor selfhosted apps. Appdeck installeert niets en heeft geen toegang tot Docker.
 
-- Apps uit awesome-selfhosted, de ZimaOS AppStore en BigBear
+- Apps uit awesome-selfhosted en de ZimaOS AppStore
 - Zoeken, categorieën en filters
 - Per app: Nederlandse uitleg, screenshots, compose (kopiëren of downloaden) en een link naar GitHub
 - Nederlandse uitleg via de Claude API (Haiku), met kostenteller en budget per keer
@@ -21,4 +21,3 @@ Appdeck is bedoeld voor je eigen netwerk. Zet je hem toch online, doe dat alleen
 
 - [awesome-selfhosted-data](https://github.com/awesome-selfhosted/awesome-selfhosted-data), CC BY-SA 3.0
 - [CasaOS-AppStore](https://github.com/IceWhaleTech/CasaOS-AppStore), Apache-2.0
-- [big-bear-casaos](https://github.com/bigbeartechworld/big-bear-casaos), MIT

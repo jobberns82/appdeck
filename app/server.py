@@ -48,7 +48,7 @@ class Gids:
         cat = lees("catalogus.json", {})
         self.apps = {a["id"]: a for a in cat.get("apps", [])}
         self.bijgewerkt = cat.get("bijgewerkt", 0)
-        self.fouten = cat.get("fouten", [])
+        self.fouten = [f for f in cat.get("fouten", []) if not f.startswith("BigBear:")]  # bron vervallen in 1.0.1
         self.bezig_bronnen = False
         self.teksten = lees("teksten.json", {})
         self.inst = {"sleutel": "", "budget": 2.0, "goedgekeurd": False, **lees("instellingen.json", {})}

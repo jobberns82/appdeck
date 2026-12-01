@@ -11,7 +11,6 @@ Loader = getattr(yaml, "CSafeLoader", yaml.SafeLoader)
 AWESOME = "awesome-selfhosted/awesome-selfhosted-data"
 STORES = [
     {"id": "zimaos", "naam": "ZimaOS", "repo": "IceWhaleTech/CasaOS-AppStore"},
-    {"id": "bigbear", "naam": "BigBear", "repo": "bigbeartechworld/big-bear-casaos"},
 ]
 COMPOSE_NAMEN = ("docker-compose.yml", "docker-compose.yaml", "compose.yml", "compose.yaml")
 

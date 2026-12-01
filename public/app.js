@@ -1,7 +1,7 @@
 "use strict";
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-const STORE = { zimaos: "ZimaOS", bigbear: "BigBear" };
+const STORE = { zimaos: "ZimaOS" };
 const STATUS = { actief: "Actief onderhouden", rustig: "Rustig", stil: "Lang niet bijgewerkt", gearchiveerd: "Gearchiveerd", onbekend: "Activiteit onbekend" };
 const PER_KEER = 60;
 let apps = [], info = {}, getoond = PER_KEER, huidig = null, composeNr = 0, beeldNr = 0, scrollPos = 0, peil = null;
@@ -35,7 +35,7 @@ function gefilterd() {
   const woorden = $("zoek").value.toLowerCase().split(/\s+/).filter(Boolean);
   const cat = $("cat").value, f = $("bron").value, orde = $("orde").value;
   const uit = apps.filter(a => (!cat || a.cats.includes(cat))
-    && (!f || (f === "store" ? a.stores.length : f === "nl" ? a.nl : f === "actief" ? a.status === "actief" : a.stores.includes(f)))
+    && (!f || (f === "nl" ? a.nl : f === "actief" ? a.status === "actief" : a.stores.includes(f)))
     && woorden.every(w => a.zoek.includes(w)));
   const opNaam = (a, b) => a.naam.localeCompare(b.naam, "nl");
   uit.sort(orde === "naam" ? opNaam : orde === "nieuw" ? (a, b) => b.bijgewerkt.localeCompare(a.bijgewerkt) || opNaam(a, b) : (a, b) => b.sterren - a.sterren || opNaam(a, b));
