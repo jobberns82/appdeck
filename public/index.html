@@ -1,0 +1,119 @@
+<!DOCTYPE html>
+<html lang="nl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Appdeck</title>
+<script src="/thema.js"></script>
+<link rel="icon" type="image/svg+xml" href="/logo.svg">
+<link rel="icon" type="image/png" sizes="32x32" href="/favicon-32.png">
+<link rel="manifest" href="/manifest.webmanifest">
+<link rel="apple-touch-icon" href="/apple-touch-icon.png">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-title" content="Appdeck">
+<meta name="theme-color" content="#f3f4f6" media="(prefers-color-scheme: light)">
+<meta name="theme-color" content="#0a1220" media="(prefers-color-scheme: dark)">
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+
+<div id="login" class="login hidden">
+  <form id="loginForm" class="login-card">
+    <div class="login-titel"><img src="/logo.svg" alt=""><h1>Appdeck</h1></div>
+    <input id="user" type="text" placeholder="Gebruikersnaam" autocomplete="username" autocapitalize="none" autofocus>
+    <input id="pw" type="password" placeholder="Wachtwoord" autocomplete="current-password">
+    <button class="knop primair" type="submit">Inloggen</button>
+    <p id="loginErr" class="err"></p>
+  </form>
+  <div id="loginVersie" class="login-versie"></div>
+</div>
+
+<div id="app" class="wrap hidden">
+  <header class="kop">
+    <a class="titel" href="#/"><img src="/logo.svg" alt=""><h1>Appdeck</h1></a>
+    <div class="kopknoppen">
+      <input id="zoek" class="veld" type="search" placeholder="Zoeken, bijvoorbeeld foto's" aria-label="Zoeken">
+      <a id="setKnop" class="knop ikoon" href="#/instellingen" title="Instellingen" aria-label="Instellingen"><svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M4 6h10M18 6h2M4 12h2M10 12h10M4 18h12M20 18h0"/><circle cx="16" cy="6" r="2"/><circle cx="8" cy="12" r="2"/><circle cx="18" cy="18" r="2"/></svg></a>
+    </div>
+  </header>
+
+  <main>
+    <section id="view-lijst">
+      <div class="filters">
+        <select id="cat" class="veld" aria-label="Categorie"></select>
+        <select id="bron" class="veld" aria-label="Filter">
+          <option value="">Alle apps</option>
+          <option value="store">Met ZimaOS- of BigBear-compose</option>
+          <option value="zimaos">In de ZimaOS-store</option>
+          <option value="bigbear">In BigBear</option>
+          <option value="nl">Met uitleg van AI</option>
+          <option value="actief">Alleen actief onderhouden</option>
+        </select>
+        <select id="orde" class="veld" aria-label="Sorteren">
+          <option value="sterren">Populairste eerst</option>
+          <option value="nieuw">Laatst bijgewerkt</option>
+          <option value="naam">Op naam</option>
+        </select>
+        <span id="telling" class="muted"></span>
+      </div>
+      <div id="melding"></div>
+      <div id="raster" class="raster"></div>
+      <div class="meer"><button id="meer" class="knop hidden">Meer tonen</button></div>
+    </section>
+    <section id="view-detail" class="hidden"></section>
+    <section id="view-instellingen" class="hidden">
+      <a href="#/" class="terug">&larr; Terug naar het overzicht</a>
+      <div class="card">
+        <h2>Claude API-sleutel</h2>
+        <p class="muted" id="sleutelInfo"></p>
+        <div class="rij"><input id="sleutel" class="veld breed" type="password" placeholder="sk-ant-..." autocomplete="off"><button id="sleutelOp" class="knop primair">Opslaan</button><button id="sleutelWis" class="knop">Verwijderen</button></div>
+      </div>
+      <div class="card">
+        <h2>Budget per keer</h2>
+        <p class="muted">Een taak stopt zodra deze grens in zicht komt. De bedragen zijn een berekening van Appdeck; de Claude Console is leidend.</p>
+        <div class="rij"><span>$</span><input id="budget" class="veld smal" inputmode="decimal"><button id="budgetOp" class="knop">Opslaan</button></div>
+      </div>
+      <div class="card">
+        <h2>Nederlandse uitleg</h2>
+        <dl id="cijfers" class="cijfers"></dl>
+        <div id="taak"></div>
+        <ol class="stappen">
+          <li><strong>Test met 10 apps.</strong> De populairste apps zonder uitleg.<div class="rij"><button id="testKnop" class="knop primair">Test met 10 apps</button></div></li>
+          <li><strong>Bekijk de teksten en keur ze goed.</strong><div id="testLijst" class="chips"></div><label class="vink"><input type="checkbox" id="goed"> De kwaliteit is goed</label></li>
+          <li><strong>Verwerk de overige apps.</strong> <span id="schatting" class="muted"></span><div class="rij"><button id="allesKnop" class="knop">Alle apps verwerken</button></div></li>
+        </ol>
+      </div>
+      <div class="card">
+        <h2>Bronnen</h2>
+        <p class="muted" id="bronInfo"></p>
+        <div class="rij"><button id="ververs" class="knop">Bronnen verversen</button></div>
+        <p class="muted">Gegevens van <a href="https://github.com/awesome-selfhosted/awesome-selfhosted-data" target="_blank" rel="noopener">awesome-selfhosted</a> (CC BY-SA 3.0), de <a href="https://github.com/IceWhaleTech/CasaOS-AppStore" target="_blank" rel="noopener">ZimaOS AppStore</a> (Apache-2.0) en <a href="https://github.com/bigbeartechworld/big-bear-casaos" target="_blank" rel="noopener">BigBear</a> (MIT). Screenshots komen van de projecten zelf.</p>
+      </div>
+      <div class="card"><h2>Account</h2><div class="rij"><button id="uitloggen" class="knop">Uitloggen</button></div></div>
+    </section>
+  </main>
+
+  <footer class="voet"><span id="versie"></span>
+    <div class="thema" id="thema"><button data-t="auto" title="Volgt de systeeminstelling">Auto</button><button data-t="light" title="Licht">&#9728;&#xfe0e;</button><button data-t="dark" title="Donker">&#9790;</button></div>
+  </footer>
+</div>
+
+<div id="composeModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="composeTitel">
+  <div class="modal-card">
+    <div class="modal-kop"><h3 id="composeTitel">Compose</h3><button id="composeDicht" class="knop klein">Sluiten</button></div>
+    <div id="tabs" class="chips"></div>
+    <p id="herkomst" class="muted"></p>
+    <div id="waarschuw"></div>
+    <pre id="code"></pre>
+    <div class="rij eind"><button id="download" class="knop">Downloaden</button><button id="kopieer" class="knop primair">Kopiëren</button></div>
+  </div>
+</div>
+
+<div id="beeld" class="modal beeld hidden" role="dialog" aria-modal="true" aria-label="Screenshot">
+  <button id="vorige" class="knop ikoon" aria-label="Vorige">&#8249;</button><img id="groot" alt="Screenshot"><button id="volgende" class="knop ikoon" aria-label="Volgende">&#8250;</button>
+</div>
+
+<div id="toast" class="toast hidden" role="status"></div>
+<script src="/app.js"></script>
+</body>
+</html>

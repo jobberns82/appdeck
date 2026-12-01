@@ -1,0 +1,429 @@
+"""Appdeck: Nederlandstalige ontdekgids voor selfhosted apps."""
+import gzip, hashlib, hmac, json, mimetypes, os, re, secrets, threading, time
+from http.cookies import SimpleCookie
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import urlparse
+
+import ai
+import sources as S
+
+WORTEL = Path(__file__).resolve().parent.parent
+PUBLIC = WORTEL / "public"
+DATA = Path(os.environ.get("DATA_DIR", "/data"))
+VERSIE = (WORTEL / "VERSIE").read_text().strip()
+GEBRUIKER = os.environ.get("APPDECK_USER", "")
+WACHTWOORD = os.environ.get("APPDECK_PASSWORD", "")
+SESSIE = 30 * 24 * 3600
+VERVERS = 24 * 3600
+TEST_AANTAL = 10
+
+
+def lees(naam, standaard):
+    try:
+        return json.loads((DATA / naam).read_text("utf-8"))
+    except FileNotFoundError:
+        return standaard
+    except Exception as e:
+        print("Onleesbaar:", naam, e)
+        return standaard
+
+
+_schrijf = threading.Lock()
+
+
+def schrijf(naam, waarde):
+    with _schrijf:
+        DATA.mkdir(parents=True, exist_ok=True)
+        tmp = DATA / (naam + ".tmp")
+        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as f:
+            json.dump(waarde, f, ensure_ascii=False)
+        os.replace(tmp, DATA / naam)
+
+
+class Gids:
+    def __init__(self):
+        self.slot = threading.RLock()
+        cat = lees("catalogus.json", {})
+        self.apps = {a["id"]: a for a in cat.get("apps", [])}
+        self.bijgewerkt = cat.get("bijgewerkt", 0)
+        self.fouten = cat.get("fouten", [])
+        self.bezig_bronnen = False
+        self.teksten = lees("teksten.json", {})
+        self.inst = {"sleutel": "", "budget": 2.0, "goedgekeurd": False, **lees("instellingen.json", {})}
+        self.kosten = {"totaal": 0.0, "aanroepen": 0, **lees("kosten.json", {})}
+        self.taak = {"bezig": False, "soort": "", "klaar": 0, "totaal": 0, "kosten": 0.0, "melding": "", "fouten": 0}
+        self.stoppen = threading.Event()
+
+    # tekstsleutel blijft gelijk als de volgorde van bronnen verandert
+    @staticmethod
+    def tkey(a):
+        return S.sleutel(a["naam"]) + "|" + S.github_repo(a["bron"]).lower()
+
+    def api_sleutel(self):
+        return self.inst["sleutel"] or os.environ.get("ANTHROPIC_API_KEY", "")
+
+    # ---------- bronnen ----------
+    def ververs(self):
+        with self.slot:
+            if self.bezig_bronnen:
+                return
+            self.bezig_bronnen = True
+        try:
+            fouten = []
+            oud = list(self.apps.values())
+            try:
+                awesome = S.haal_awesome(os.environ.get("AWESOME_DIR"))
+            except Exception as e:
+                fouten.append(f"awesome-selfhosted: {e}")
+                awesome = [a for a in oud if a.get("awesome")]
+            stores = []
+            for st in S.STORES:
+                try:
+                    stores += S.haal_store(st, DATA, os.environ.get(st["id"].upper() + "_DIR"))
+                except Exception as e:
+                    fouten.append(f"{st['naam']}: {e}")
+                    for a in oud:  # vorige gegevens van deze store behouden
+                        for s in a["stores"]:
+                            if s["id"] == st["id"]:
+                                stores.append({**a, "store": st["id"], "compose": s["compose"], "pagina": s["pagina"], "categorie": s["categorie"]})
+            apps = S.samenvoegen(awesome, stores)
+            if apps:
+                with self.slot:
+                    self.apps = {a["id"]: a for a in apps}
+                    self.bijgewerkt = time.time()
+                    self.fouten = fouten
+                    schrijf("catalogus.json", {"apps": apps, "bijgewerkt": self.bijgewerkt, "fouten": fouten})
+            else:
+                self.fouten = fouten
+            for f in fouten:
+                print("Bron mislukt:", f)
+            print(f"Catalogus: {len(self.apps)} apps")
+        finally:
+            self.bezig_bronnen = False
+
+    def klok(self):
+        while True:
+            if time.time() - self.bijgewerkt > VERVERS or not self.apps:
+                try:
+                    self.ververs()
+                except Exception as e:
+                    print("Verversen mislukt:", e)
+            time.sleep(3600 if self.apps else 120)
+
+    # ---------- weergave ----------
+    def kaart(self, a):
+        t = self.teksten.get(self.tkey(a))
+        return {"id": a["id"], "naam": a["naam"], "logo": a["logo"], "kort": (t or {}).get("kort") or a["en"],
+                "nl": bool(t), "cats": a["categorieen"], "sterren": a["sterren"], "bijgewerkt": a["bijgewerkt"],
+                "status": S.status(a), "stores": [s["id"] for s in a["stores"]], "docker": a["docker"],
+                "alt": (t or {}).get("alternatief", ""), "en": a["en"]}
+
+    def lijst(self):
+        with self.slot:
+            return [self.kaart(a) for a in self.apps.values()]
+
+    def extra(self, a):
+        """Screenshots en compose uit het GitHub-project, een week bewaard."""
+        repo = S.github_repo(a["bron"])
+        leeg = {"screenshots": [], "compose": "", "herkomst": "", "readme": ""}
+        if not repo:
+            return leeg
+        naam = "readme/" + hashlib.sha1(repo.lower().encode()).hexdigest() + ".json"
+        (DATA / "readme").mkdir(parents=True, exist_ok=True)
+        c = lees(naam, None)
+        if c and time.time() - c["tijd"] < 7 * 86400:
+            return c
+        try:
+            md = S.haal_readme(repo)
+            compose, herkomst = S.compose_uit_readme(md), "README van het project"
+            if not compose:
+                compose, bestand = S.compose_uit_repo(repo)
+                herkomst = f"{bestand} in de GitHub-repo" if compose else ""
+            c = {"tijd": time.time(), "screenshots": S.screenshots_uit_readme(md, repo), "compose": compose,
+                 "herkomst": herkomst, "readme": md[:40_000]}
+            schrijf(naam, c)
+            return c
+        except Exception as e:
+            print("GitHub niet bereikt:", repo, e)
+            return c or {**leeg, "fout": True}
+
+    def detail(self, a):
+        x = self.extra(a)
+        composes = []
+        for s in a["stores"]:
+            naam = next(st["naam"] for st in S.STORES if st["id"] == s["id"])
+            try:
+                std = S.standaard_compose(s["compose"], re.sub(r"[^a-z0-9_-]", "", a["id"]))
+            except Exception:
+                std = ""
+            if std and not any(c["label"] == "Standaard" for c in composes):
+                composes.append({"label": "Standaard", "herkomst": f"{naam}-store, zonder ZimaOS-velden", "inhoud": std,
+                                 "waarschuwingen": S.waarschuwingen(std)})
+            composes.append({"label": naam, "herkomst": f"Origineel uit de {naam}-store", "inhoud": s["compose"],
+                             "waarschuwingen": S.waarschuwingen(s["compose"]), "pagina": s["pagina"]})
+        if x["compose"]:
+            composes.append({"label": "Project", "herkomst": f"Uit de {x['herkomst']}. Controleer paden en wachtwoorden.",
+                             "inhoud": x["compose"], "waarschuwingen": S.waarschuwingen(x["compose"])})
+        repo = S.github_repo(a["bron"])
+        return {**self.kaart(a), "tekst": self.teksten.get(self.tkey(a)), "storetekst": a["nl"], "en_lang": a["lang"],
+                "website": a["website"], "bron": a["bron"], "github": f"https://github.com/{repo}" if repo else "",
+                "licenties": a["licenties"], "versie": a["versie"], "versie_datum": a["versie_datum"],
+                "screenshots": a["screenshots"] or x["screenshots"], "composes": composes,
+                "github_fout": bool(x.get("fout"))}
+
+    # ---------- uitleg ----------
+    def zonder_tekst(self):
+        with self.slot:
+            kandidaten = [a for a in self.apps.values() if self.tkey(a) not in self.teksten]
+        return sorted(kandidaten, key=lambda a: (-a["sterren"], not a["stores"], a["naam"].lower()))
+
+    def start(self, soort, app_id=None):
+        with self.slot:
+            if self.taak["bezig"]:
+                return "Er loopt al een taak."
+            if not self.api_sleutel():
+                return "Vul eerst je API-sleutel in bij Instellingen."
+            if soort == "een":
+                a = self.apps.get(app_id)
+                if not a:
+                    return "App niet gevonden."
+                werk = [a]
+            elif soort == "test":
+                met_github = [a for a in self.zonder_tekst() if S.github_repo(a["bron"])]
+                werk = met_github[:TEST_AANTAL]
+            elif soort == "alles":
+                if not self.inst["goedgekeurd"]:
+                    return "Keur eerst de test met 10 apps goed."
+                werk = self.zonder_tekst()
+            else:
+                return "Onbekende taak."
+            if not werk:
+                return "Alle apps hebben al uitleg."
+            self.stoppen.clear()
+            self.taak = {"bezig": True, "soort": soort, "klaar": 0, "totaal": len(werk), "kosten": 0.0, "melding": "", "fouten": 0,
+                         "ids": [a["id"] for a in werk] if soort != "alles" else []}
+        threading.Thread(target=self.werk, args=(werk,), daemon=True).start()
+        return ""
+
+    def werk(self, werk, verzoek=ai._verzoek):
+        reeks = 0
+        try:
+            for a in werk:
+                if self.stoppen.is_set():
+                    self.taak["melding"] = "Gestopt."
+                    break
+                # marge voor een ruime aanroep, zodat het budget niet wordt overschreden
+                if self.taak["kosten"] + 0.003 > self.inst["budget"]:
+                    self.taak["melding"] = f"Budget van ${self.inst['budget']:.2f} per keer bereikt."
+                    break
+                try:
+                    x = self.extra(a)
+                    omschrijving = " ".join(filter(None, [a["en"], a["lang"]]))
+                    resultaat, prijs, fout = ai.uitleg(self.api_sleutel(), a["naam"], omschrijving, x["readme"], verzoek)
+                except ai.Stop as e:
+                    self.taak["melding"] = str(e)
+                    break
+                except Exception as e:
+                    resultaat, prijs, fout = None, 0.0, str(e)
+                with self.slot:
+                    self.taak["klaar"] += 1
+                    self.taak["kosten"] += prijs
+                    if prijs:
+                        self.kosten["totaal"] += prijs
+                        self.kosten["aanroepen"] += 1
+                        schrijf("kosten.json", self.kosten)
+                    if resultaat:
+                        self.teksten[self.tkey(a)] = {**resultaat, "datum": time.strftime("%Y-%m-%d"), "model": ai.MODEL}
+                        schrijf("teksten.json", self.teksten)
+                        reeks = 0
+                    else:
+                        self.taak["fouten"] += 1
+                        reeks += 1
+                        print("Uitleg mislukt:", a["naam"], fout)
+                        self.taak["melding"] = f"{a['naam']}: {fout}"
+                if reeks >= 5:
+                    self.taak["melding"] = f"Gestopt na 5 fouten op rij. Laatste: {fout}"
+                    break
+            else:
+                if not self.taak["fouten"]:
+                    self.taak["melding"] = "Klaar."
+        finally:
+            self.taak["bezig"] = False
+
+    def overzicht(self):
+        with self.slot:
+            n = len(self.apps)
+            met = sum(1 for a in self.apps.values() if self.tkey(a) in self.teksten)
+            gem = self.kosten["totaal"] / self.kosten["aanroepen"] if self.kosten["aanroepen"] else None
+            k = self.api_sleutel()
+            return {"versie": VERSIE, "apps": n, "met_uitleg": met, "bijgewerkt": self.bijgewerkt, "fouten": self.fouten,
+                    "bezig_bronnen": self.bezig_bronnen, "sleutel": ("…" + k[-4:]) if k else "",
+                    "budget": self.inst["budget"], "goedgekeurd": self.inst["goedgekeurd"], "kosten": self.kosten,
+                    "per_app": gem, "schatting_rest": gem * (n - met) if gem else None, "taak": self.taak,
+                    "model": ai.MODEL, "opslag": os.access(DATA, os.W_OK) if DATA.exists() else False}
+
+
+GIDS = None
+GEHEIM = b""
+mislukt = {}
+
+
+def geheim():
+    g = lees("sessiegeheim.json", None)
+    if not g:
+        g = secrets.token_hex(32)
+        schrijf("sessiegeheim.json", g)
+    # een ander wachtwoord maakt oude sessies ongeldig
+    return hashlib.sha256(f"{g}\0{GEBRUIKER}\0{WACHTWOORD}".encode()).digest()
+
+
+def maak_token():
+    verloopt = str(int(time.time()) + SESSIE)
+    return verloopt + "." + hmac.new(GEHEIM, verloopt.encode(), "sha256").hexdigest()
+
+
+def geldig(token):
+    verloopt, _, teken = (token or "").partition(".")
+    if not verloopt.isdigit() or int(verloopt) < time.time():
+        return False
+    return hmac.compare_digest(teken.encode(), hmac.new(GEHEIM, verloopt.encode(), "sha256").hexdigest().encode())
+
+
+class H(BaseHTTPRequestHandler):
+    server_version = "Appdeck"
+    sys_version = ""
+    timeout = 30
+
+    def log_message(self, *a):
+        pass
+
+    def stuur(self, code, body, soort="application/json; charset=utf-8", extra=None):
+        if not isinstance(body, bytes):
+            body = json.dumps(body, ensure_ascii=False).encode()
+        gz = len(body) > 2000 and "gzip" in self.headers.get("Accept-Encoding", "") and not soort.startswith("image/p")
+        if gz:
+            body = gzip.compress(body, 5)
+        self.send_response(code)
+        koppen = {"Content-Type": soort, "Content-Length": str(len(body)), "X-Content-Type-Options": "nosniff",
+                  "X-Frame-Options": "DENY", "Referrer-Policy": "no-referrer", "Cache-Control": "no-cache",
+                  "Content-Security-Policy": "default-src 'self'; img-src 'self' https: http: data:; script-src 'self'; style-src 'self'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'",
+                  **({"Content-Encoding": "gzip"} if gz else {}), **(extra or {})}
+        for k, v in koppen.items():
+            self.send_header(k, v)
+        self.end_headers()
+        if self.command != "HEAD":
+            self.wfile.write(body)
+
+    def ingelogd(self):
+        try:
+            c = SimpleCookie(self.headers.get("Cookie", ""))
+            return geldig(c["appdeck_sessie"].value) if "appdeck_sessie" in c else False
+        except Exception:
+            return False
+
+    def koek(self, waarde, duur):
+        veilig = "; Secure" if self.headers.get("X-Forwarded-Proto") == "https" else ""
+        return {"Set-Cookie": f"appdeck_sessie={waarde}; Path=/; HttpOnly; SameSite=Strict; Max-Age={duur}{veilig}"}
+
+    def do_HEAD(self):
+        self.do_GET()
+
+    def do_GET(self):
+        p = urlparse(self.path).path
+        if p.startswith("/api/"):
+            if p == "/api/versie":
+                return self.stuur(200, {"versie": VERSIE})
+            if not self.ingelogd():
+                return self.stuur(401, {"fout": "Niet ingelogd"})
+            if p == "/api/apps":
+                return self.stuur(200, {"apps": GIDS.lijst(), "overzicht": GIDS.overzicht()})
+            if p == "/api/status":
+                return self.stuur(200, GIDS.overzicht())
+            if p.startswith("/api/app/"):
+                a = GIDS.apps.get(p[len("/api/app/"):])
+                return self.stuur(200, GIDS.detail(a)) if a else self.stuur(404, {"fout": "App niet gevonden"})
+            return self.stuur(404, {"fout": "Onbekend"})
+        f = (PUBLIC / ("index.html" if p == "/" else p.lstrip("/"))).resolve()
+        if f.parent != PUBLIC or not f.is_file():
+            return self.stuur(404, {"fout": "Niet gevonden"})
+        soort = {".js": "text/javascript; charset=utf-8", ".webmanifest": "application/manifest+json", ".svg": "image/svg+xml",
+                 ".html": "text/html; charset=utf-8", ".css": "text/css; charset=utf-8"}.get(f.suffix) or mimetypes.guess_type(f.name)[0] or "application/octet-stream"
+        self.stuur(200, f.read_bytes(), soort)
+
+    def do_POST(self):
+        p = urlparse(self.path).path
+        # eigen kop verplicht: andere websites kunnen die niet meesturen
+        if self.headers.get("X-Appdeck") != "1":
+            return self.stuur(403, {"fout": "Verzoek geweigerd"})
+        try:
+            n = int(self.headers.get("Content-Length") or 0)
+            if not 0 <= n <= 10_000:
+                raise ValueError
+            body = json.loads(self.rfile.read(n) or b"{}")
+            assert isinstance(body, dict)
+        except Exception:
+            return self.stuur(400, {"fout": "Ongeldig verzoek"})
+        if p == "/api/login":
+            ip = self.client_address[0]
+            aantal, laatst = mislukt.get(ip, (0, 0))
+            if time.time() - laatst > 600:
+                aantal = 0
+            if aantal >= 8:
+                return self.stuur(429, {"fout": "Te veel mislukte pogingen. Probeer het over 10 minuten opnieuw."})
+            goed_u = hmac.compare_digest(str(body.get("gebruiker", "")).encode(), GEBRUIKER.encode())
+            goed_w = hmac.compare_digest(str(body.get("wachtwoord", "")).encode(), WACHTWOORD.encode())
+            if not (goed_u and goed_w):
+                mislukt[ip] = (aantal + 1, time.time())
+                return self.stuur(401, {"fout": "Onjuiste gebruikersnaam of wachtwoord"})
+            mislukt.pop(ip, None)
+            return self.stuur(200, {"ok": True}, extra=self.koek(maak_token(), SESSIE))
+        if p == "/api/logout":
+            return self.stuur(200, {"ok": True}, extra=self.koek("", 0))
+        if not self.ingelogd():
+            return self.stuur(401, {"fout": "Niet ingelogd"})
+        if p == "/api/instellingen":
+            with GIDS.slot:
+                if "sleutel" in body:
+                    k = str(body["sleutel"]).strip()
+                    if k and not re.match(r"sk-ant-[\w-]{10,300}$", k):
+                        return self.stuur(400, {"fout": "Dit lijkt geen Claude API-sleutel (begint met sk-ant-)."})
+                    GIDS.inst["sleutel"] = k
+                if "budget" in body:
+                    try:
+                        b = float(str(body["budget"]).replace(",", "."))
+                        assert 0.01 <= b <= 100
+                    except Exception:
+                        return self.stuur(400, {"fout": "Kies een budget tussen 0,01 en 100 dollar."})
+                    GIDS.inst["budget"] = round(b, 2)
+                if "goedgekeurd" in body:
+                    GIDS.inst["goedgekeurd"] = body["goedgekeurd"] is True
+                schrijf("instellingen.json", GIDS.inst)
+            return self.stuur(200, GIDS.overzicht())
+        if p == "/api/uitleg":
+            fout = GIDS.start(str(body.get("soort", "")), str(body.get("id", "")))
+            return self.stuur(409, {"fout": fout}) if fout else self.stuur(200, GIDS.overzicht())
+        if p == "/api/stop":
+            GIDS.stoppen.set()
+            return self.stuur(200, GIDS.overzicht())
+        if p == "/api/ververs":
+            threading.Thread(target=GIDS.ververs, daemon=True).start()
+            return self.stuur(200, {"ok": True})
+        return self.stuur(404, {"fout": "Onbekend"})
+
+
+def main():
+    global GIDS, GEHEIM
+    if not GEBRUIKER or not WACHTWOORD:
+        raise SystemExit("Stel APPDECK_USER en APPDECK_PASSWORD in.")
+    GIDS = Gids()
+    GEHEIM = geheim()
+    threading.Thread(target=GIDS.klok, daemon=True).start()
+    poort = int(os.environ.get("PORT", "5750"))
+    print(f"Appdeck {VERSIE} op poort {poort}")
+    ThreadingHTTPServer(("0.0.0.0", poort), H).serve_forever()
+
+
+if __name__ == "__main__":
+    main()

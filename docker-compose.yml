@@ -1,0 +1,21 @@
+name: appdeck
+services:
+  appdeck:
+    image: ghcr.io/jobberns82/appdeck:latest
+    container_name: appdeck
+    restart: unless-stopped
+    ports:
+      - 5750:5750
+    environment:
+      - APPDECK_USER=kies-een-gebruikersnaam
+      - APPDECK_PASSWORD=kies-een-sterk-wachtwoord
+    volumes:
+      - /DATA/AppData/appdeck:/data
+x-casaos:
+  main: appdeck
+  index: /
+  port_map: "5750"
+  scheme: http
+  icon: https://raw.githubusercontent.com/jobberns82/appdeck/main/public/apple-touch-icon.png
+  title:
+    en_US: Appdeck

@@ -1,0 +1,237 @@
+"use strict";
+const $ = id => document.getElementById(id);
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const STORE = { zimaos: "ZimaOS", bigbear: "BigBear" };
+const STATUS = { actief: "Actief onderhouden", rustig: "Rustig", stil: "Lang niet bijgewerkt", gearchiveerd: "Gearchiveerd", onbekend: "Activiteit onbekend" };
+const PER_KEER = 60;
+let apps = [], info = {}, getoond = PER_KEER, huidig = null, composeNr = 0, beeldNr = 0, scrollPos = 0, peil = null;
+
+async function api(pad, body) {
+  const r = await fetch(pad, body === undefined ? {} : { method: "POST", headers: { "Content-Type": "application/json", "X-Appdeck": "1" }, body: JSON.stringify(body) });
+  const d = await r.json().catch(() => ({}));
+  if (r.status === 401 && pad !== "/api/login") { toonLogin(); throw new Error("Niet ingelogd"); }
+  if (!r.ok) throw new Error(d.fout || "Er ging iets mis");
+  return d;
+}
+function toast(t, fout) {
+  const el = $("toast"); el.textContent = t; el.className = "toast" + (fout ? " bad" : "");
+  clearTimeout(el.t); el.t = setTimeout(() => el.classList.add("hidden"), 4000);
+}
+const datum = d => d ? new Date(d).toLocaleDateString("nl-NL", { day: "numeric", month: "long", year: "numeric" }) : "onbekend";
+const geld = n => "$" + Number(n).toLocaleString("nl-NL", { minimumFractionDigits: 2, maximumFractionDigits: n < 0.1 ? 4 : 2 });
+const logo = (a, extra = "") => `<span class="logo ${extra}">${esc(a.naam.slice(0, 1).toUpperCase())}${a.logo ? `<img src="${esc(a.logo)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ""}</span>`;
+const pillen = a => `<span class="pil ${esc(a.status)}">${STATUS[a.status]}</span>` + a.stores.filter((v, i, l) => l.indexOf(v) === i).map(s => `<span class="pil">${STORE[s] || esc(s)}</span>`).join("");
+
+// kapotte afbeeldingen: logo valt terug op de letter, screenshot verdwijnt
+document.addEventListener("error", e => {
+  if (e.target.tagName !== "IMG" || e.target.id === "groot") return;
+  const knop = e.target.closest(".shots button");
+  if (knop) { const vak = knop.parentElement; knop.remove(); if (!vak.children.length) vak.closest(".card").remove(); }
+  else if (e.target.closest(".logo")) e.target.remove();
+}, true);
+
+// ---------- overzicht ----------
+function gefilterd() {
+  const woorden = $("zoek").value.toLowerCase().split(/\s+/).filter(Boolean);
+  const cat = $("cat").value, f = $("bron").value, orde = $("orde").value;
+  const uit = apps.filter(a => (!cat || a.cats.includes(cat))
+    && (!f || (f === "store" ? a.stores.length : f === "nl" ? a.nl : f === "actief" ? a.status === "actief" : a.stores.includes(f)))
+    && woorden.every(w => a.zoek.includes(w)));
+  const opNaam = (a, b) => a.naam.localeCompare(b.naam, "nl");
+  uit.sort(orde === "naam" ? opNaam : orde === "nieuw" ? (a, b) => b.bijgewerkt.localeCompare(a.bijgewerkt) || opNaam(a, b) : (a, b) => b.sterren - a.sterren || opNaam(a, b));
+  if (woorden.length) uit.sort((a, b) => woorden.every(w => b.naam.toLowerCase().includes(w)) - woorden.every(w => a.naam.toLowerCase().includes(w)));
+  return uit;
+}
+function tekenLijst() {
+  const l = gefilterd();
+  $("telling").textContent = `${l.length.toLocaleString("nl-NL")} apps`;
+  $("raster").innerHTML = l.slice(0, getoond).map(a => `<a class="app" href="#/app/${encodeURIComponent(a.id)}">
+    <span class="appkop">${logo(a)}<span class="krimp"><div class="naam">${esc(a.naam)}</div><div class="sub">${esc(a.alt ? "Alternatief voor " + a.alt : a.cats.join(", "))}</div></span></span>
+    <p class="kort"${a.nl ? "" : ' lang="en"'}>${esc(a.kort)}</p><span class="pillen">${pillen(a)}</span></a>`).join("")
+    || `<div class="leeg">${apps.length ? "Geen apps gevonden." : "De bronnen worden opgehaald. Dit duurt de eerste keer een paar minuten."}</div>`;
+  $("meer").classList.toggle("hidden", l.length <= getoond);
+}
+async function laad() {
+  const d = await api("/api/apps");
+  info = d.overzicht;
+  apps = d.apps.map(a => ({ ...a, zoek: [a.naam, a.kort, a.en, a.alt, a.cats.join(" ")].join(" ").toLowerCase() }));
+  const gekozen = $("cat").value;
+  const cats = [...new Set(apps.flatMap(a => a.cats))].sort((a, b) => (a === "Overig") - (b === "Overig") || a.localeCompare(b, "nl"));
+  $("cat").innerHTML = '<option value="">Alle categorieën</option>' + cats.map(c => `<option>${esc(c)}</option>`).join("");
+  $("cat").value = gekozen;
+  $("versie").textContent = "Appdeck " + info.versie;
+  $("melding").innerHTML = (info.fouten || []).length ? `<p class="warn">Niet alle bronnen konden worden opgehaald: ${esc(info.fouten.join("; "))}</p>` : "";
+  tekenLijst(); tekenInstellingen();
+  if (!apps.length || info.bezig_bronnen || info.taak.bezig) volg();
+}
+
+// ---------- detail ----------
+async function tekenDetail(id) {
+  const v = $("view-detail");
+  v.innerHTML = '<a href="#/" class="terug">&larr; Terug naar het overzicht</a><div class="card muted">Laden…</div>';
+  let a;
+  try { a = await api("/api/app/" + encodeURIComponent(id)); }
+  catch (e) { v.querySelector(".card").textContent = e.message; return; }
+  if (location.hash !== "#/app/" + encodeURIComponent(id)) return;
+  huidig = a;
+  const t = a.tekst;
+  let uitleg;
+  if (t) uitleg = `<h2>Wat doet het?</h2><p>${esc(t.wat)}</p>`
+    + (t.functies.length ? `<h2>Functies</h2><ul>${t.functies.map(f => `<li>${esc(f)}</li>`).join("")}</ul>` : "")
+    + (t.voor ? `<h2>Waarvoor gebruik je het?</h2><p>${esc(t.voor)}</p>` : "")
+    + (t.alternatief ? `<h2>Alternatief voor</h2><p>${esc(t.alternatief)}</p>` : "")
+    + (t.letop ? `<p class="warn">Let op: ${esc(t.letop)}</p>` : "")
+    + `<p class="muted">Samengevat door AI op ${datum(t.datum)} uit de informatie van het project. Controleer belangrijke punten bij de bron.</p>`;
+  else if (a.storetekst) uitleg = `<h2>Wat doet het?</h2><p class="regels">${esc(a.storetekst)}</p><p class="muted">Tekst uit de app store.</p>`;
+  else uitleg = `<h2>Wat doet het?</h2><p lang="en">${esc(a.en || "Onbekend")}</p><p class="muted">Er is nog geen Nederlandse uitleg.</p>`;
+  const feiten = [["Categorie", a.cats.join(", ")], ["Laatste activiteit", datum(a.bijgewerkt)],
+    ["Laatste versie", a.versie ? `${a.versie}${a.versie_datum ? ` (${datum(a.versie_datum)})` : ""}` : "onbekend"],
+    ["Licentie", a.licenties.join(", ") || "onbekend"], ["Sterren op GitHub", a.sterren ? a.sterren.toLocaleString("nl-NL") : "onbekend"], ["Docker", a.docker || a.composes.length ? "Ja" : "Niet vermeld"]];
+  v.innerHTML = `<a href="#/" class="terug">&larr; Terug naar het overzicht</a>
+  <div class="card"><div class="dkop">${logo(a, "groot")}<div><h3>${esc(a.naam)}</h3><div class="pillen">${pillen(a)}</div></div></div>
+    <div class="knoppen">
+      <button class="knop primair" id="composeKnop" ${a.composes.length ? "" : "disabled"}>${a.composes.length ? "Compose" : "Geen compose gevonden"}</button>
+      ${a.github ? `<a class="knop" href="${esc(a.github)}" target="_blank" rel="noopener noreferrer">GitHub</a>` : a.bron ? `<a class="knop" href="${esc(a.bron)}" target="_blank" rel="noopener noreferrer">Broncode</a>` : ""}
+      ${a.website && a.website !== a.bron ? `<a class="knop" href="${esc(a.website)}" target="_blank" rel="noopener noreferrer">Website</a>` : ""}
+      <button class="knop" id="uitlegKnop">${t ? "Uitleg opnieuw maken" : "Nederlandse uitleg maken"}</button>
+    </div></div>
+  ${a.github_fout ? '<p class="warn">GitHub was niet bereikbaar. Screenshots of compose uit het project kunnen ontbreken.</p>' : ""}
+  ${a.screenshots.length ? `<div class="card"><h2>Screenshots</h2><div class="shots">${a.screenshots.map(s => `<button type="button" data-src="${esc(s)}"><img src="${esc(s)}" alt="Screenshot van ${esc(a.naam)}" loading="lazy" referrerpolicy="no-referrer"></button>`).join("")}</div></div>` : '<div class="card"><h2>Screenshots</h2><p class="muted">Geen screenshots gevonden.</p></div>'}
+  <div class="card">${uitleg}</div>
+  <div class="card"><h2>Gegevens</h2><dl class="cijfers">${feiten.map(([k, w]) => `<dt>${k}</dt><dd>${esc(w)}</dd>`).join("")}</dl></div>`;
+  $("composeKnop").onclick = () => { composeNr = 0; tekenCompose(); $("composeModal").classList.remove("hidden"); $("composeDicht").focus(); };
+  $("uitlegKnop").onclick = async e => {
+    e.target.disabled = true;
+    try { info = await api("/api/uitleg", { soort: "een", id: a.id }); e.target.textContent = "Bezig…"; volg(a.id); }
+    catch (err) { toast(err.message, true); e.target.disabled = false; }
+  };
+  v.querySelectorAll(".shots button").forEach(b => b.onclick = () => { beeldNr = shots().indexOf(b.dataset.src); tekenBeeld(); $("beeld").classList.remove("hidden"); });
+}
+
+// ---------- compose ----------
+function tekenCompose() {
+  const c = huidig.composes[composeNr];
+  $("composeTitel").textContent = "Compose voor " + huidig.naam;
+  $("tabs").innerHTML = huidig.composes.map((x, i) => `<button class="chip ${i === composeNr ? "aan" : ""}" data-i="${i}">${esc(x.label)}</button>`).join("");
+  $("tabs").querySelectorAll("button").forEach(b => b.onclick = () => { composeNr = +b.dataset.i; tekenCompose(); });
+  $("herkomst").textContent = c.herkomst;
+  $("waarschuw").innerHTML = c.waarschuwingen.map(w => `<p class="warn">${esc(w)}</p>`).join("");
+  $("code").textContent = c.inhoud; $("code").scrollTop = 0;
+}
+async function kopieer(t) {
+  try { await navigator.clipboard.writeText(t); return true; } catch (e) { /* via http is dit niet beschikbaar */ }
+  const v = document.createElement("textarea"); v.value = t; v.setAttribute("readonly", ""); v.style.position = "fixed"; v.style.opacity = "0";
+  document.body.appendChild(v); v.select(); v.setSelectionRange(0, t.length);
+  let ok = false; try { ok = document.execCommand("copy"); } catch (e) { /* niets */ }
+  v.remove(); return ok;
+}
+$("kopieer").onclick = async () => (await kopieer(huidig.composes[composeNr].inhoud)) ? toast("Compose gekopieerd") : toast("Kopiëren lukt niet. Selecteer de tekst handmatig.", true);
+$("download").onclick = () => {
+  const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([huidig.composes[composeNr].inhoud], { type: "text/yaml" }));
+  a.download = huidig.id + "-docker-compose.yml"; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+};
+const shots = () => [...document.querySelectorAll(".shots button")].map(b => b.dataset.src);
+function tekenBeeld() { const l = shots(); beeldNr = (beeldNr + l.length) % l.length; $("groot").src = l[beeldNr]; for (const k of ["vorige", "volgende"]) $(k).style.visibility = l.length > 1 ? "visible" : "hidden"; }
+$("groot").referrerPolicy = "no-referrer";
+$("vorige").onclick = () => { beeldNr--; tekenBeeld(); };
+$("volgende").onclick = () => { beeldNr++; tekenBeeld(); };
+$("beeld").onclick = e => { if (e.target === $("beeld") || e.target === $("groot")) $("beeld").classList.add("hidden"); };
+$("composeDicht").onclick = () => $("composeModal").classList.add("hidden");
+$("composeModal").onclick = e => { if (e.target === $("composeModal")) $("composeModal").classList.add("hidden"); };
+document.addEventListener("keydown", e => {
+  if (e.key === "Escape") { $("composeModal").classList.add("hidden"); $("beeld").classList.add("hidden"); }
+  if (!$("beeld").classList.contains("hidden") && e.key.startsWith("Arrow")) { beeldNr += e.key === "ArrowLeft" ? -1 : 1; tekenBeeld(); }
+});
+
+// ---------- instellingen ----------
+function tekenInstellingen() {
+  const o = info, t = o.taak;
+  $("sleutelInfo").textContent = o.sleutel ? `Ingesteld (eindigt op ${o.sleutel.slice(1)}). De sleutel blijft op je server.` : "Nog niet ingesteld. De sleutel wordt alleen op je server bewaard.";
+  if (document.activeElement !== $("budget")) $("budget").value = String(o.budget.toFixed(2)).replace(".", ",");
+  $("cijfers").innerHTML = [["Apps in de gids", o.apps], ["Met uitleg van AI", o.met_uitleg], ["Totaal uitgegeven (berekend)", geld(o.kosten.totaal)],
+    ["Gemiddeld per app", o.per_app ? geld(o.per_app) : "nog onbekend"], ["Model", o.model]].map(([k, w]) => `<dt>${k}</dt><dd>${esc(w)}</dd>`).join("");
+  $("taak").innerHTML = t.soort ? `<div class="taakvak"><strong>${t.bezig ? "Bezig" : "Laatste taak"}: ${t.klaar} van ${t.totaal}</strong>
+    <progress max="${t.totaal}" value="${t.klaar}"></progress><div class="muted">Kosten van deze taak: ${geld(t.kosten)}${t.fouten ? `, mislukt: ${t.fouten}` : ""}</div>
+    ${t.melding ? `<div>${esc(t.melding)}</div>` : ""}${t.bezig ? '<div class="rij"><button class="knop klein" id="stop">Stoppen</button></div>' : ""}</div>` : "";
+  if ($("stop")) $("stop").onclick = () => actie("/api/stop", {});
+  $("testKnop").disabled = $("allesKnop").disabled = t.bezig;
+  $("goed").checked = o.goedgekeurd;
+  $("goed").disabled = !o.goedgekeurd && !o.met_uitleg;
+  $("allesKnop").disabled = t.bezig || !o.goedgekeurd;
+  $("testLijst").innerHTML = apps.filter(a => a.nl).sort((a, b) => b.sterren - a.sterren).slice(0, 12).map(a => `<a class="chip" href="#/app/${encodeURIComponent(a.id)}">${esc(a.naam)}</a>`).join("");
+  const rest = o.apps - o.met_uitleg;
+  $("schatting").textContent = o.schatting_rest != null ? `Nog ${rest} apps, naar schatting ${geld(o.schatting_rest)}.` : "De schatting verschijnt na de test.";
+  $("bronInfo").textContent = o.bezig_bronnen ? "Bezig met verversen…" : o.bijgewerkt ? `Laatst ververst op ${new Date(o.bijgewerkt * 1000).toLocaleString("nl-NL", { dateStyle: "long", timeStyle: "short" })}. Dit gebeurt elke dag automatisch.${(o.fouten || []).length ? " Mislukt: " + o.fouten.join("; ") : ""}` : "Nog niet opgehaald.";
+  if (!o.opslag) $("bronInfo").textContent += " Let op: er is geen schrijfbare map gekoppeld aan /data.";
+}
+function volg(appId) {
+  clearTimeout(peil);
+  const was = { aantal: apps.length, bronnen: info.bezig_bronnen };
+  peil = setTimeout(async () => {
+    try {
+      info = await api("/api/status");
+      tekenInstellingen();
+      if (info.taak.bezig || info.bezig_bronnen || !info.apps) {
+        if (info.apps && !was.aantal) await laad();
+        volg(appId);
+      } else {
+        await laad();
+        if (appId) { if (info.taak.melding && info.taak.melding !== "Klaar.") toast(info.taak.melding, true); if (location.hash === "#/app/" + encodeURIComponent(appId)) tekenDetail(appId); }
+      }
+    } catch (e) { if (e.message !== "Niet ingelogd") volg(appId); }
+  }, 2000);
+}
+async function actie(pad, body, melding) {
+  try { info = await api(pad, body); if (melding) toast(melding); if (pad === "/api/ververs") info = await api("/api/status"); tekenInstellingen(); if (info.taak.bezig || info.bezig_bronnen) volg(); return true; }
+  catch (e) { toast(e.message, true); tekenInstellingen(); return false; }
+}
+$("sleutelOp").onclick = async () => { if (!$("sleutel").value.trim()) return toast("Plak eerst je sleutel in het veld.", true); if (await actie("/api/instellingen", { sleutel: $("sleutel").value }, "Sleutel opgeslagen")) $("sleutel").value = ""; };
+$("sleutelWis").onclick = () => confirm("API-sleutel verwijderen uit Appdeck?") && actie("/api/instellingen", { sleutel: "" }, "Sleutel verwijderd");
+$("budgetOp").onclick = () => actie("/api/instellingen", { budget: $("budget").value }, "Budget opgeslagen");
+$("testKnop").onclick = () => actie("/api/uitleg", { soort: "test" });
+$("goed").onchange = e => actie("/api/instellingen", { goedgekeurd: e.target.checked });
+$("allesKnop").onclick = () => confirm(`${$("schatting").textContent} Maximaal ${geld(info.budget)} per keer. Doorgaan?`) && actie("/api/uitleg", { soort: "alles" });
+$("ververs").onclick = () => actie("/api/ververs", {}, "Verversen gestart");
+$("uitloggen").onclick = async () => { await api("/api/logout", {}); toonLogin(); };
+
+// ---------- navigatie, thema, login ----------
+function route() {
+  const h = location.hash, detail = h.startsWith("#/app/"), set = h === "#/instellingen";
+  const lijstZichtbaar = !$("view-lijst").classList.contains("hidden");
+  if (lijstZichtbaar && (detail || set)) scrollPos = scrollY;
+  $("view-lijst").classList.toggle("hidden", detail || set);
+  $("view-detail").classList.toggle("hidden", !detail);
+  $("view-instellingen").classList.toggle("hidden", !set);
+  $("composeModal").classList.add("hidden"); $("beeld").classList.add("hidden");
+  if (detail) { tekenDetail(decodeURIComponent(h.slice(6))); scrollTo(0, 0); }
+  else if (set) { tekenInstellingen(); scrollTo(0, 0); }
+  else { $("view-detail").innerHTML = ""; scrollTo(0, scrollPos); }
+}
+addEventListener("hashchange", () => info.versie && route());
+function opnieuw() { getoond = PER_KEER; scrollPos = 0; if (location.hash && location.hash !== "#/") location.hash = "#/"; tekenLijst(); }
+$("zoek").oninput = $("cat").onchange = $("bron").onchange = $("orde").onchange = opnieuw;
+$("meer").onclick = () => { getoond += PER_KEER; tekenLijst(); };
+function zetThema(t) {
+  try { localStorage.setItem("appdeck_thema", t); } catch (e) { /* niet beschikbaar */ }
+  if (t === "auto") document.documentElement.removeAttribute("data-theme"); else document.documentElement.setAttribute("data-theme", t);
+  $("thema").querySelectorAll("button").forEach(b => b.classList.toggle("on", b.dataset.t === t));
+}
+$("thema").querySelectorAll("button").forEach(b => b.onclick = () => zetThema(b.dataset.t));
+zetThema(document.documentElement.getAttribute("data-theme") || "auto");
+function toonLogin() {
+  clearTimeout(peil); info = {};
+  for (const i of ["app", "composeModal", "beeld"]) $(i).classList.add("hidden");
+  $("login").classList.remove("hidden");
+  fetch("/api/versie").then(r => r.json()).then(d => $("loginVersie").textContent = "Appdeck " + d.versie).catch(() => {});
+}
+async function start() {
+  try { await api("/api/status"); } catch (e) { if (e.message !== "Niet ingelogd") { toonLogin(); $("loginErr").textContent = e.message; } return; }
+  $("login").classList.add("hidden"); $("app").classList.remove("hidden");
+  await laad(); route();
+}
+$("loginForm").onsubmit = async e => {
+  e.preventDefault(); $("loginErr").textContent = "";
+  try { await api("/api/login", { gebruiker: $("user").value, wachtwoord: $("pw").value }); $("pw").value = ""; await start(); }
+  catch (err) { $("loginErr").textContent = err.message; }
+};
+start();
