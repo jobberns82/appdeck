@@ -4,6 +4,9 @@ const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": 
 const STORE = { zimaos: "ZimaOS" };
 const STATUS = { actief: "Actief onderhouden", rustig: "Rustig", stil: "Lang niet bijgewerkt", gearchiveerd: "Gearchiveerd", onbekend: "Activiteit onbekend" };
 const PER_KEER = 60;
+const MERK = { interessant: "Interessant", heb: "Heb ik al" };
+const plat = t => t.toLowerCase().normalize("NFKD").replace(/[\u0300-\u036f'\u2019-]/g, "");
+let laatstGehaald = 0;
 let apps = [], info = {}, getoond = PER_KEER, huidig = null, composeNr = 0, beeldNr = 0, scrollPos = 0, peil = null;
 
 async function api(pad, body) {
@@ -20,7 +23,7 @@ function toast(t, fout) {
 const datum = d => d ? new Date(d).toLocaleDateString("nl-NL", { day: "numeric", month: "long", year: "numeric" }) : "onbekend";
 const geld = n => "$" + Number(n).toLocaleString("nl-NL", { minimumFractionDigits: 2, maximumFractionDigits: n < 0.1 ? 4 : 2 });
 const logo = (a, extra = "") => `<span class="logo ${extra}">${esc(a.naam.slice(0, 1).toUpperCase())}${a.logo ? `<img src="${esc(a.logo)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ""}</span>`;
-const pillen = a => `<span class="pil ${esc(a.status)}">${STATUS[a.status]}</span>` + a.stores.filter((v, i, l) => l.indexOf(v) === i).map(s => `<span class="pil">${STORE[s] || esc(s)}</span>`).join("");
+const pillen = a => (a.nieuw ? '<span class="pil nieuw">Nieuw</span>' : "") + (a.merk || []).map(m => `<span class="pil merk">${MERK[m]}</span>`).join("") + `<span class="pil ${esc(a.status)}">${STATUS[a.status]}</span>` + a.stores.filter((v, i, l) => l.indexOf(v) === i).map(s => `<span class="pil">${STORE[s] || esc(s)}</span>`).join("");
 
 // kapotte afbeeldingen: logo valt terug op de letter, screenshot verdwijnt
 document.addEventListener("error", e => {
@@ -32,36 +35,54 @@ document.addEventListener("error", e => {
 
 // ---------- overzicht ----------
 function gefilterd() {
-  const woorden = $("zoek").value.toLowerCase().split(/\s+/).filter(Boolean);
-  const cat = $("cat").value, f = $("bron").value, orde = $("orde").value;
+  const woorden = plat($("zoek").value).split(/\s+/).filter(Boolean);
+  const cat = $("cat").value, f = $("bron").value, orde = $("orde").value, alt = $("alt").value;
+  const past = { nl: a => a.nl, actief: a => a.status === "actief", nieuw: a => a.nieuw, interessant: a => a.merk.includes("interessant"), heb: a => a.merk.includes("heb") };
   const uit = apps.filter(a => (!cat || a.cats.includes(cat))
-    && (!f || (f === "nl" ? a.nl : f === "actief" ? a.status === "actief" : a.stores.includes(f)))
+    && (!alt || a.alts.some(x => x.toLowerCase() === alt))
+    && (!f || (past[f] ? past[f](a) : a.stores.includes(f)))
     && woorden.every(w => a.zoek.includes(w)));
   const opNaam = (a, b) => a.naam.localeCompare(b.naam, "nl");
   uit.sort(orde === "naam" ? opNaam : orde === "nieuw" ? (a, b) => b.bijgewerkt.localeCompare(a.bijgewerkt) || opNaam(a, b) : (a, b) => b.sterren - a.sterren || opNaam(a, b));
-  if (woorden.length) uit.sort((a, b) => woorden.every(w => b.naam.toLowerCase().includes(w)) - woorden.every(w => a.naam.toLowerCase().includes(w)));
+  // treffers in de naam eerst, daarna in de korte omschrijving, dan de rest
+  const rang = a => woorden.every(w => a.pnaam.includes(w)) ? 0 : woorden.every(w => a.pkort.includes(w)) ? 1 : 2;
+  if (woorden.length) uit.sort((a, b) => rang(a) - rang(b));
   return uit;
 }
 function tekenLijst() {
   const l = gefilterd();
   $("telling").textContent = `${l.length.toLocaleString("nl-NL")} apps`;
   $("raster").innerHTML = l.slice(0, getoond).map(a => `<a class="app" href="#/app/${encodeURIComponent(a.id)}">
-    <span class="appkop">${logo(a)}<span class="krimp"><div class="naam">${esc(a.naam)}</div><div class="sub">${esc(a.alt ? "Alternatief voor " + a.alt : a.cats.join(", "))}</div></span></span>
+    <span class="appkop">${logo(a)}<span class="krimp"><div class="naam">${esc(a.naam)}</div><div class="sub">${esc(a.alts.length ? "Alternatief voor " + a.alts.join(", ") : a.cats.join(", "))}</div></span></span>
     <p class="kort"${a.nl ? "" : ' lang="en"'}>${esc(a.kort)}</p><span class="pillen">${pillen(a)}</span></a>`).join("")
     || `<div class="leeg">${apps.length ? "Geen apps gevonden." : "De bronnen worden opgehaald. Dit duurt de eerste keer een paar minuten."}</div>`;
   $("meer").classList.toggle("hidden", l.length <= getoond);
 }
-async function laad() {
+function vulKeuzes(id, html) {
+  const el = $(id), gekozen = el.value;
+  if (el.vorige === html) return; // niet onnodig verversen terwijl de lijst open staat
+  el.innerHTML = el.vorige = html; el.value = gekozen;
+  if (el.selectedIndex < 0) el.value = "";
+}
+async function haalApps() {
   const d = await api("/api/apps");
-  info = d.overzicht;
-  apps = d.apps.map(a => ({ ...a, zoek: [a.naam, a.kort, a.en, a.alt, a.cats.join(" ")].join(" ").toLowerCase() }));
-  const gekozen = $("cat").value;
+  info = d.overzicht; laatstGehaald = Date.now();
+  apps = d.apps.map(a => ({ ...a, pnaam: plat(a.naam), pkort: plat([a.kort, a.en, a.alts.join(" "), a.cats.join(" ")].join(" ")) }));
   const cats = [...new Set(apps.flatMap(a => a.cats))].sort((a, b) => (a === "Overig") - (b === "Overig") || a.localeCompare(b, "nl"));
-  $("cat").innerHTML = '<option value="">Alle categorieën</option>' + cats.map(c => `<option>${esc(c)}</option>`).join("");
-  $("cat").value = gekozen;
+  vulKeuzes("cat", '<option value="">Alle categorieën</option>' + cats.map(c => `<option>${esc(c)}</option>`).join(""));
+  const alts = new Map();
+  for (const a of apps) for (const x of a.alts) { const k = x.toLowerCase(), v = alts.get(k) || { naam: x, n: 0 }; v.n++; alts.set(k, v); }
+  vulKeuzes("alt", '<option value="">Alternatief voor…</option>' + [...alts].sort((a, b) => a[1].naam.localeCompare(b[1].naam, "nl")).map(([k, v]) => `<option value="${esc(k)}">${esc(v.naam)} (${v.n})</option>`).join(""));
   $("versie").textContent = "Appdeck " + info.versie;
   $("melding").innerHTML = (info.fouten || []).length ? `<p class="warn">Niet alle bronnen konden worden opgehaald: ${esc(info.fouten.join("; "))}</p>` : "";
+  const nieuw = apps.filter(a => a.nieuw).length;
+  $("nieuwKnop").textContent = `Nieuw deze week: ${nieuw}`;
+  $("nieuwKnop").classList.toggle("hidden", !nieuw && $("bron").value !== "nieuw");
+  $("nieuwKnop").classList.toggle("aan", $("bron").value === "nieuw");
   tekenLijst(); tekenInstellingen();
+}
+async function laad() {
+  await haalApps();
   if (!apps.length || info.bezig_bronnen || info.taak.bezig) volg();
 }
 
@@ -94,7 +115,8 @@ async function tekenDetail(id) {
       ${a.github ? `<a class="knop" href="${esc(a.github)}" target="_blank" rel="noopener noreferrer">GitHub</a>` : a.bron ? `<a class="knop" href="${esc(a.bron)}" target="_blank" rel="noopener noreferrer">Broncode</a>` : ""}
       ${a.website && a.website !== a.bron ? `<a class="knop" href="${esc(a.website)}" target="_blank" rel="noopener noreferrer">Website</a>` : ""}
       <button class="knop" id="uitlegKnop">${t ? "Uitleg opnieuw maken" : "Nederlandse uitleg maken"}</button>
-    </div></div>
+    </div>
+    <div class="knoppen">${Object.entries(MERK).map(([k, n]) => `<button class="knop klein merkknop" data-merk="${k}" aria-pressed="${a.merk.includes(k)}">${n}</button>`).join("")}</div></div>
   ${a.github_fout ? '<p class="warn">GitHub was niet bereikbaar. Screenshots of compose uit het project kunnen ontbreken.</p>' : ""}
   ${a.screenshots.length ? `<div class="card"><h2>Screenshots</h2><div class="shots">${a.screenshots.map(s => `<button type="button" data-src="${esc(s)}"><img src="${esc(s)}" alt="Screenshot van ${esc(a.naam)}" loading="lazy" referrerpolicy="no-referrer"></button>`).join("")}</div></div>` : '<div class="card"><h2>Screenshots</h2><p class="muted">Geen screenshots gevonden.</p></div>'}
   <div class="card">${uitleg}</div>
@@ -105,6 +127,16 @@ async function tekenDetail(id) {
     try { info = await api("/api/uitleg", { soort: "een", id: a.id }); e.target.textContent = "Bezig…"; volg(a.id); }
     catch (err) { toast(err.message, true); e.target.disabled = false; }
   };
+  v.querySelectorAll(".merkknop").forEach(b => b.onclick = async () => {
+    try {
+      const d = await api("/api/merk", { id: a.id, merk: b.dataset.merk, aan: b.getAttribute("aria-pressed") !== "true" });
+      b.setAttribute("aria-pressed", d.merk.includes(b.dataset.merk));
+      const k = apps.find(x => x.id === a.id);
+      if (k) k.merk = a.merk = d.merk;
+      v.querySelector(".dkop .pillen").innerHTML = pillen(a);
+      tekenLijst();
+    } catch (e) { toast(e.message, true); }
+  });
   v.querySelectorAll(".shots button").forEach(b => b.onclick = () => { beeldNr = shots().indexOf(b.dataset.src); tekenBeeld(); $("beeld").classList.remove("hidden"); });
 }
 
@@ -155,6 +187,11 @@ function tekenInstellingen() {
     ${t.melding ? `<div>${esc(t.melding)}</div>` : ""}${t.bezig ? '<div class="rij"><button class="knop klein" id="stop">Stoppen</button></div>' : ""}</div>` : "";
   if ($("stop")) $("stop").onclick = () => actie("/api/stop", {});
   $("testKnop").disabled = $("allesKnop").disabled = t.bezig;
+  const u = o.updates, werk = u.zonder + u.gewijzigd;
+  $("updCijfers").innerHTML = [["Apps zonder uitleg", u.zonder], ["Omschrijving gewijzigd", u.gewijzigd],
+    ["Geschatte API-credits", !werk ? geld(0) : u.schatting != null ? geld(u.schatting) : "nog onbekend, doe eerst de test"]].map(([k, w]) => `<dt>${k}</dt><dd>${esc(w)}</dd>`).join("");
+  $("updKnop").disabled = t.bezig || !o.goedgekeurd || !werk;
+  $("updUitleg").textContent = !o.goedgekeurd ? "Keur eerst de test met 10 apps goed." : !werk ? "Alles is bij." : u.schatting != null && u.schatting > o.budget ? `De schatting is hoger dan je budget per keer (${geld(o.budget)}). De taak stopt bij die grens.` : "";
   $("goed").checked = o.goedgekeurd;
   $("goed").disabled = !o.goedgekeurd && !o.met_uitleg;
   $("allesKnop").disabled = t.bezig || !o.goedgekeurd;
@@ -166,13 +203,15 @@ function tekenInstellingen() {
 }
 function volg(appId) {
   clearTimeout(peil);
-  const was = { aantal: apps.length, bronnen: info.bezig_bronnen };
+  const was = { aantal: apps.length };
   peil = setTimeout(async () => {
     try {
+      const vorige = apps.filter(a => a.nl).length;
       info = await api("/api/status");
       tekenInstellingen();
       if (info.taak.bezig || info.bezig_bronnen || !info.apps) {
-        if (info.apps && !was.aantal) await laad();
+        // nieuwe teksten tussendoor tonen, hooguit elke 20 seconden
+        if (info.apps && (!was.aantal || (info.met_uitleg !== vorige && Date.now() - laatstGehaald > 20000))) await haalApps();
         volg(appId);
       } else {
         await laad();
@@ -191,6 +230,7 @@ $("budgetOp").onclick = () => actie("/api/instellingen", { budget: $("budget").v
 $("testKnop").onclick = () => actie("/api/uitleg", { soort: "test" });
 $("goed").onchange = e => actie("/api/instellingen", { goedgekeurd: e.target.checked });
 $("allesKnop").onclick = () => confirm(`${$("schatting").textContent} Maximaal ${geld(info.budget)} per keer. Doorgaan?`) && actie("/api/uitleg", { soort: "alles" });
+$("updKnop").onclick = () => confirm(`Updates verwerken? Geschatte API-credits: ${info.updates.schatting != null ? geld(info.updates.schatting) : "onbekend"}. Maximaal ${geld(info.budget)} per keer.`) && actie("/api/uitleg", { soort: "updates" });
 $("ververs").onclick = () => actie("/api/ververs", {}, "Verversen gestart");
 $("uitloggen").onclick = async () => { await api("/api/logout", {}); toonLogin(); };
 
@@ -209,7 +249,10 @@ function route() {
 }
 addEventListener("hashchange", () => info.versie && route());
 function opnieuw() { getoond = PER_KEER; scrollPos = 0; if (location.hash && location.hash !== "#/") location.hash = "#/"; tekenLijst(); }
-$("zoek").oninput = $("cat").onchange = $("bron").onchange = $("orde").onchange = opnieuw;
+const nieuwStand = () => $("nieuwKnop").classList.toggle("aan", $("bron").value === "nieuw");
+$("zoek").oninput = $("cat").onchange = $("alt").onchange = $("orde").onchange = opnieuw;
+$("bron").onchange = () => { nieuwStand(); opnieuw(); };
+$("nieuwKnop").onclick = () => { $("bron").value = $("bron").value === "nieuw" ? "" : "nieuw"; nieuwStand(); opnieuw(); };
 $("meer").onclick = () => { getoond += PER_KEER; tekenLijst(); };
 function zetThema(t) {
   try { localStorage.setItem("appdeck_thema", t); } catch (e) { /* niet beschikbaar */ }

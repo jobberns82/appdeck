@@ -53,6 +53,12 @@ main { margin-top:20px; }
 .pil.rustig { background:var(--warnbg); color:var(--warn); }
 .pil.stil,.pil.gearchiveerd { background:rgba(192,57,43,.14); color:var(--bad); }
 .pil.onbekend { color:var(--muted); }
+.pil.nieuw { background:#1d4580; color:#fff; }
+.pil.merk { background:var(--warnbg); color:var(--warntext); }
+.filters select { max-width:100%; }
+.merkknop[aria-pressed="true"] { background:#1d4580; border-color:#1d4580; color:#fff; }
+.merkknop[aria-pressed="true"]::before { content:"\2713"; }
+.knoppen + .knoppen { margin-top:10px; }
 .meer { display:flex; justify-content:center; margin-top:16px; }
 .leeg { text-align:center; color:var(--muted); padding:40px 0; grid-column:1/-1; }
 .warn { background:var(--warnbg); border:1px solid var(--warnline); color:var(--warntext); border-radius:8px; padding:8px 12px; font-size:13px; margin:0 0 12px; }

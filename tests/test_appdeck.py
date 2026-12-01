@@ -1,4 +1,4 @@
-import io, json, os, sys, tempfile, unittest, urllib.error
+import io, json, os, sys, tempfile, threading, unittest, urllib.error
 from datetime import date
 from pathlib import Path
 
@@ -98,6 +98,62 @@ class Uitleg(unittest.TestCase):
         g.inst["budget"] = 1
         g.werk(list(g.apps.values()), antwoord)
         self.assertEqual(g.overzicht()["met_uitleg"], 1)
+
+
+class Extra(unittest.TestCase):
+    def gids(self):
+        map_ = Path(tempfile.mkdtemp())
+        oud, server.DATA = server.DATA, map_
+        self.addCleanup(setattr, server, "DATA", oud)
+        g = server.Gids()
+        g.apps = {a["id"]: a for a in S.samenvoegen(S.lees_awesome(AW), [])}
+        g.inst.update(sleutel="sk-ant-test", goedgekeurd=True)
+        g.extra = lambda a: {"readme": ""}
+        g.bijhouden()
+        return g
+
+    def test_zoeken_en_alternatieven(self):
+        a = {"naam": "X", "bron": "", "en": "Gallery (alternative to Google Photos, iCloud).", "categorieen": ["Foto's"]}
+        self.assertEqual(server.alternatieven(a, {"alternatief": "google photos en Flickr"}), ["Google Photos", "iCloud", "Flickr"])
+        g = self.gids()
+        z = g.zoektekst({**a, "lang": "Maakt een Back-up"})
+        self.assertIn("backup", z)
+        self.assertIn(server.plat("foto's"), z)
+
+    def test_nieuw_en_markeren(self):
+        g = self.gids()
+        a = next(iter(g.apps.values()))
+        self.assertFalse(g.kaart(a)["nieuw"])
+        g.apps["x"] = {**a, "id": "x", "naam": "Anders"}
+        g.bijhouden()
+        self.assertTrue(g.kaart(g.apps["x"])["nieuw"])
+        self.assertEqual(g.merk("x", "heb", True), ["heb"])
+        self.assertEqual(server.Gids().merken[g.tkey(g.apps["x"])], ["heb"])
+        self.assertEqual(g.merk("x", "heb", False), [])
+        self.assertIsNone(g.merk("x", "fout", True))
+
+    def test_gewijzigd(self):
+        g = self.gids()
+        g.werk(list(g.apps.values()), antwoord)
+        self.assertEqual(g.overzicht()["updates"]["gewijzigd"], 0)
+        next(iter(g.apps.values()))["en"] = "Nieuwe omschrijving"
+        u = g.overzicht()["updates"]
+        self.assertEqual((u["zonder"], u["gewijzigd"]), (0, 1))
+        self.assertAlmostEqual(u["schatting"], 0.0006)
+
+    def test_hervatten(self):
+        g = self.gids()
+        a = next(iter(g.apps.values()))
+        g.taak = {"soort": "alles", "totaal": 5, "kosten": 0.5, "fouten": 0}
+        g.bewaar_taak([a])
+        gestart = threading.Event()
+        g.werk = lambda werk: gestart.set()
+        g.hervat()
+        self.assertTrue(gestart.wait(2))
+        self.assertEqual((g.taak["klaar"], g.taak["totaal"], g.taak["kosten"]), (4, 5, 0.5))
+        del g.werk
+        g.werk([a], antwoord)
+        self.assertFalse((server.DATA / "taak.json").exists())
 
 
 if __name__ == "__main__":

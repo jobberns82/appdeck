@@ -1,5 +1,5 @@
 """Appdeck: Nederlandstalige ontdekgids voor selfhosted apps."""
-import gzip, hashlib, hmac, json, mimetypes, os, re, secrets, threading, time
+import gzip, hashlib, hmac, json, mimetypes, os, re, secrets, threading, time, unicodedata
 from http.cookies import SimpleCookie
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
@@ -17,6 +17,32 @@ WACHTWOORD = os.environ.get("APPDECK_PASSWORD", "")
 SESSIE = 30 * 24 * 3600
 VERVERS = 24 * 3600
 TEST_AANTAL = 10
+NIEUW_DAGEN = 7
+MERKEN = ("interessant", "heb")
+
+
+def plat(t):
+    """Zoektekst: kleine letters, zonder accenten, apostrofs en koppeltekens."""
+    t = unicodedata.normalize("NFKD", t.lower())
+    return "".join(c for c in t if not unicodedata.combining(c) and c not in "'\u2019-")
+
+
+def bronhash(a):
+    return hashlib.sha1(f"{a.get('en', '')}\0{a.get('lang', '')}".encode()).hexdigest()[:16]
+
+
+def alternatieven(a, t):
+    """Diensten die de app vervangt, uit de brontekst en uit de uitleg."""
+    ruw = re.findall(r"\(alternative (?:to|for) ([^()]+)\)", a.get("en", ""), re.I)
+    ruw.append((t or {}).get("alternatief", ""))
+    uit = {}
+    for deel in ruw:
+        for n in re.split(r",|;|/|&|\s+(?:en|of|and|or)\s+", deel):
+            n = n.strip(" .")
+            n = re.sub(r"^(?:etc|e\.g|zoals|bijvoorbeeld)\b\.?\s*", "", n, flags=re.I)
+            if 1 < len(n) <= 30 and len(n.split()) <= 4:
+                uit.setdefault(n.lower(), n)
+    return list(uit.values())
 
 
 def lees(naam, standaard):
@@ -55,6 +81,28 @@ class Gids:
         self.kosten = {"totaal": 0.0, "aanroepen": 0, **lees("kosten.json", {})}
         self.taak = {"bezig": False, "soort": "", "klaar": 0, "totaal": 0, "kosten": 0.0, "melding": "", "fouten": 0}
         self.stoppen = threading.Event()
+        self.merken = lees("merken.json", {})
+        self.gezien = lees("gezien.json", {})
+        self.bijhouden()
+
+    def bijhouden(self):
+        """Onthoudt wanneer een app voor het eerst verscheen en op welke brontekst de uitleg is gebaseerd."""
+        with self.slot:
+            if not self.apps:
+                return
+            nu = time.time() if self.gezien else 0  # de eerste lijst is het uitgangspunt, niet "nieuw"
+            nieuw = {k: nu for k in map(self.tkey, self.apps.values()) if k not in self.gezien}
+            if nieuw:
+                self.gezien.update(nieuw)
+                schrijf("gezien.json", self.gezien)
+            aangevuld = False
+            for a in self.apps.values():
+                t = self.teksten.get(self.tkey(a))
+                if t and "bronhash" not in t:
+                    t["bronhash"] = bronhash(a)
+                    aangevuld = True
+            if aangevuld:
+                schrijf("teksten.json", self.teksten)
 
     # tekstsleutel blijft gelijk als de volgorde van bronnen verandert
     @staticmethod
@@ -95,6 +143,7 @@ class Gids:
                     self.bijgewerkt = time.time()
                     self.fouten = fouten
                     schrijf("catalogus.json", {"apps": apps, "bijgewerkt": self.bijgewerkt, "fouten": fouten})
+                    self.bijhouden()
             else:
                 self.fouten = fouten
             for f in fouten:
@@ -114,15 +163,37 @@ class Gids:
 
     # ---------- weergave ----------
     def kaart(self, a):
-        t = self.teksten.get(self.tkey(a))
+        k = self.tkey(a)
+        t = self.teksten.get(k)
         return {"id": a["id"], "naam": a["naam"], "logo": a["logo"], "kort": (t or {}).get("kort") or a["en"],
                 "nl": bool(t), "cats": a["categorieen"], "sterren": a["sterren"], "bijgewerkt": a["bijgewerkt"],
                 "status": S.status(a), "stores": [s["id"] for s in a["stores"]], "docker": a["docker"],
-                "alt": (t or {}).get("alternatief", ""), "en": a["en"]}
+                "alts": alternatieven(a, t), "en": a["en"], "merk": self.merken.get(k, []),
+                "nieuw": time.time() - self.gezien.get(k, 0) < NIEUW_DAGEN * 86400}
 
     def lijst(self):
         with self.slot:
-            return [self.kaart(a) for a in self.apps.values()]
+            return [{**self.kaart(a), "zoek": self.zoektekst(a)} for a in self.apps.values()]
+
+    def zoektekst(self, a):
+        t = self.teksten.get(self.tkey(a)) or {}
+        delen = [a["naam"], a["en"], a.get("lang", ""), a.get("nl", ""), *a["categorieen"], *a.get("tags", []), *alternatieven(a, t),
+                 *(t.get(v, "") for v in ("kort", "wat", "voor", "letop")), *t.get("functies", [])]
+        return plat(" ".join(delen))
+
+    def merk(self, app_id, merk, aan):
+        with self.slot:
+            a = self.apps.get(app_id)
+            if not a or merk not in MERKEN:
+                return None
+            k = self.tkey(a)
+            huidig = [m for m in MERKEN if (aan if m == merk else m in self.merken.get(k, []))]
+            if huidig:
+                self.merken[k] = huidig
+            else:
+                self.merken.pop(k, None)
+            schrijf("merken.json", self.merken)
+            return huidig
 
     def extra(self, a):
         """Screenshots en compose uit het GitHub-project, een week bewaard."""
@@ -179,6 +250,32 @@ class Gids:
             kandidaten = [a for a in self.apps.values() if self.tkey(a) not in self.teksten]
         return sorted(kandidaten, key=lambda a: (-a["sterren"], not a["stores"], a["naam"].lower()))
 
+    def gewijzigd(self):
+        """Apps waarvan de omschrijving is veranderd sinds de uitleg is gemaakt."""
+        with self.slot:
+            return [a for a in self.apps.values()
+                    if (t := self.teksten.get(self.tkey(a))) and t.get("bronhash", bronhash(a)) != bronhash(a)]
+
+    def hervat(self):
+        """Gaat na een herstart verder met een onderbroken taak, binnen hetzelfde budget."""
+        with self.slot:
+            oud = lees("taak.json", None)
+            if not oud or not self.api_sleutel() or not self.apps:
+                return
+            open_ = {self.tkey(a): a for a in self.zonder_tekst() + self.gewijzigd()}
+            werk = [open_[k] for k in oud.get("open", []) if k in open_]
+            if not werk:
+                (DATA / "taak.json").unlink(missing_ok=True)
+                return
+            self.taak = {"bezig": True, "soort": oud["soort"], "klaar": oud["totaal"] - len(werk), "totaal": oud["totaal"],
+                         "kosten": oud["kosten"], "melding": "Hervat na herstart.", "fouten": oud["fouten"], "ids": []}
+        print(f"Taak hervat: nog {len(werk)} apps")
+        threading.Thread(target=self.werk, args=(werk,), daemon=True).start()
+
+    def bewaar_taak(self, rest):
+        if self.taak.get("soort") in ("test", "alles", "updates"):
+            schrijf("taak.json", {**{k: self.taak[k] for k in ("soort", "totaal", "kosten", "fouten")}, "open": [self.tkey(a) for a in rest]})
+
     def start(self, soort, app_id=None):
         with self.slot:
             if self.taak["bezig"]:
@@ -193,24 +290,25 @@ class Gids:
             elif soort == "test":
                 met_github = [a for a in self.zonder_tekst() if S.github_repo(a["bron"])]
                 werk = met_github[:TEST_AANTAL]
-            elif soort == "alles":
+            elif soort in ("alles", "updates"):
                 if not self.inst["goedgekeurd"]:
                     return "Keur eerst de test met 10 apps goed."
-                werk = self.zonder_tekst()
+                werk = self.zonder_tekst() + (self.gewijzigd() if soort == "updates" else [])
             else:
                 return "Onbekende taak."
             if not werk:
-                return "Alle apps hebben al uitleg."
+                return "Er is niets bij te werken." if soort == "updates" else "Alle apps hebben al uitleg."
             self.stoppen.clear()
             self.taak = {"bezig": True, "soort": soort, "klaar": 0, "totaal": len(werk), "kosten": 0.0, "melding": "", "fouten": 0,
-                         "ids": [a["id"] for a in werk] if soort != "alles" else []}
+                         "ids": [a["id"] for a in werk] if soort in ("een", "test") else []}
+            self.bewaar_taak(werk)
         threading.Thread(target=self.werk, args=(werk,), daemon=True).start()
         return ""
 
     def werk(self, werk, verzoek=ai._verzoek):
         reeks = 0
         try:
-            for a in werk:
+            for nr, a in enumerate(werk):
                 if self.stoppen.is_set():
                     self.taak["melding"] = "Gestopt."
                     break
@@ -235,7 +333,7 @@ class Gids:
                         self.kosten["aanroepen"] += 1
                         schrijf("kosten.json", self.kosten)
                     if resultaat:
-                        self.teksten[self.tkey(a)] = {**resultaat, "datum": time.strftime("%Y-%m-%d"), "model": ai.MODEL}
+                        self.teksten[self.tkey(a)] = {**resultaat, "datum": time.strftime("%Y-%m-%d"), "model": ai.MODEL, "bronhash": bronhash(a)}
                         schrijf("teksten.json", self.teksten)
                         reeks = 0
                     else:
@@ -243,6 +341,7 @@ class Gids:
                         reeks += 1
                         print("Uitleg mislukt:", a["naam"], fout)
                         self.taak["melding"] = f"{a['naam']}: {fout}"
+                    self.bewaar_taak(werk[nr + 1:])
                 if reeks >= 5:
                     self.taak["melding"] = f"Gestopt na 5 fouten op rij. Laatste: {fout}"
                     break
@@ -250,6 +349,7 @@ class Gids:
                 if not self.taak["fouten"]:
                     self.taak["melding"] = "Klaar."
         finally:
+            (DATA / "taak.json").unlink(missing_ok=True)  # na een harde herstart blijft het bestand staan
             self.taak["bezig"] = False
 
     def overzicht(self):
@@ -258,10 +358,12 @@ class Gids:
             met = sum(1 for a in self.apps.values() if self.tkey(a) in self.teksten)
             gem = self.kosten["totaal"] / self.kosten["aanroepen"] if self.kosten["aanroepen"] else None
             k = self.api_sleutel()
+            gew = len(self.gewijzigd())
             return {"versie": VERSIE, "apps": n, "met_uitleg": met, "bijgewerkt": self.bijgewerkt, "fouten": self.fouten,
                     "bezig_bronnen": self.bezig_bronnen, "sleutel": ("…" + k[-4:]) if k else "",
                     "budget": self.inst["budget"], "goedgekeurd": self.inst["goedgekeurd"], "kosten": self.kosten,
                     "per_app": gem, "schatting_rest": gem * (n - met) if gem else None, "taak": self.taak,
+                    "updates": {"zonder": n - met, "gewijzigd": gew, "schatting": gem * (n - met + gew) if gem else None},
                     "model": ai.MODEL, "opslag": os.access(DATA, os.W_OK) if DATA.exists() else False}
 
 
@@ -401,6 +503,9 @@ class H(BaseHTTPRequestHandler):
                     GIDS.inst["goedgekeurd"] = body["goedgekeurd"] is True
                 schrijf("instellingen.json", GIDS.inst)
             return self.stuur(200, GIDS.overzicht())
+        if p == "/api/merk":
+            m = GIDS.merk(str(body.get("id", "")), str(body.get("merk", "")), body.get("aan") is True)
+            return self.stuur(400, {"fout": "Onbekende app of markering"}) if m is None else self.stuur(200, {"merk": m})
         if p == "/api/uitleg":
             fout = GIDS.start(str(body.get("soort", "")), str(body.get("id", "")))
             return self.stuur(409, {"fout": fout}) if fout else self.stuur(200, GIDS.overzicht())
@@ -419,6 +524,7 @@ def main():
         raise SystemExit("Stel APPDECK_USER en APPDECK_PASSWORD in.")
     GIDS = Gids()
     GEHEIM = geheim()
+    GIDS.hervat()
     threading.Thread(target=GIDS.klok, daemon=True).start()
     poort = int(os.environ.get("PORT", "5750"))
     print(f"Appdeck {VERSIE} op poort {poort}")

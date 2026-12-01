@@ -3,7 +3,9 @@
 Nederlandstalige ontdekgids voor selfhosted apps. Appdeck installeert niets en heeft geen toegang tot Docker.
 
 - Apps uit awesome-selfhosted en de ZimaOS AppStore
-- Zoeken, categorieën en filters
+- Zoeken (ook in de uitleg), categorieën, filters en "Alternatief voor"
+- Eigen markeringen (Interessant, Heb ik al) en nieuwe apps van deze week
+- Updates van de uitleg met vooraf een kostenschatting
 - Per app: Nederlandse uitleg, screenshots, compose (kopiëren of downloaden) en een link naar GitHub
 - Nederlandse uitleg via de Claude API (Haiku), met kostenteller en budget per keer
 

@@ -1,5 +1,13 @@
 # Wijzigingen
 
+## 1.1.0
+- Zoeken in de volledige beschrijving en de Nederlandse uitleg, treffers in de naam eerst.
+- Een onderbroken vertaaltaak gaat na een herstart verder; nieuwe teksten verschijnen zonder herladen.
+- Apps markeren als "Interessant" of "Heb ik al", met filters.
+- "Nieuw deze week".
+- Filter "Alternatief voor".
+- Instellingen: updates met geschatte API-credits.
+
 ## 1.0.2
 - Knop "Credits opwaarderen" bij Instellingen, direct naar de betaalpagina van de Claude Console.
 

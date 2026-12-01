@@ -41,17 +41,22 @@
     <section id="view-lijst">
       <div class="filters">
         <select id="cat" class="veld" aria-label="Categorie"></select>
+        <select id="alt" class="veld" aria-label="Alternatief voor"></select>
         <select id="bron" class="veld" aria-label="Filter">
           <option value="">Alle apps</option>
           <option value="zimaos">In de ZimaOS-store</option>
           <option value="nl">Met uitleg van AI</option>
           <option value="actief">Alleen actief onderhouden</option>
+          <option value="nieuw">Nieuw deze week</option>
+          <option value="interessant">Interessant</option>
+          <option value="heb">Heb ik al</option>
         </select>
         <select id="orde" class="veld" aria-label="Sorteren">
           <option value="sterren">Populairste eerst</option>
           <option value="nieuw">Laatst bijgewerkt</option>
           <option value="naam">Op naam</option>
         </select>
+        <button id="nieuwKnop" type="button" class="chip hidden"></button>
         <span id="telling" class="muted"></span>
       </div>
       <div id="melding"></div>
@@ -85,6 +90,12 @@
           <li><strong>Bekijk de teksten en keur ze goed.</strong><div id="testLijst" class="chips"></div><label class="vink"><input type="checkbox" id="goed"> De kwaliteit is goed</label></li>
           <li><strong>Verwerk de overige apps.</strong> <span id="schatting" class="muted"></span><div class="rij"><button id="allesKnop" class="knop">Alle apps verwerken</button></div></li>
         </ol>
+      </div>
+      <div class="card">
+        <h2>Updates</h2>
+        <p class="muted">Maakt uitleg voor apps die er nog geen hebben en vernieuwt teksten waarvan de omschrijving in de bron is veranderd. Er gebeurt niets tot je op de knop drukt.</p>
+        <dl id="updCijfers" class="cijfers"></dl>
+        <div class="rij"><button id="updKnop" class="knop primair">Updates verwerken</button><span id="updUitleg" class="muted"></span></div>
       </div>
       <div class="card">
         <h2>Bronnen</h2>
