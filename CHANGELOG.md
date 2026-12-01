@@ -1,5 +1,8 @@
 # Wijzigingen
 
+## 1.5.0
+- Populair op GitHub: rij op de etalage en eigen tabblad, elke dag een andere selectie.
+
 ## 1.4.0
 - Etalage als startpagina, met elke dag een uitgelichte app.
 - Tabbladen: Grote updates, Verse releases, Stijgers en Meest actief.

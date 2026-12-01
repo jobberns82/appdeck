@@ -13,7 +13,15 @@ const terugNaar = () => weergave === "etalage" ? "#/" : "#/" + weergave;
 const releaseLabel = a => `${a.versie.slice(0, 20)} · ${datum(a.vdatum)}`;
 const opDatum = (a, b) => b.vdatum.localeCompare(a.vdatum) || b.sterren - a.sterren;
 // rij: volgorde op de etalage, orde: volgorde op het eigen tabblad
+// de 120 populairste apps, verdeeld over 10 dagen: elke dag 12 andere, van hoog tot laag
+const POPULAIR_PER_DAG = 12, POPULAIR_DAGEN = 10;
+function populairVandaag(l) {
+  const nu = new Date(), dag = Date.UTC(nu.getFullYear(), nu.getMonth(), nu.getDate()) / 864e5;
+  return l.slice(0, POPULAIR_PER_DAG * POPULAIR_DAGEN).filter((a, i) => i % POPULAIR_DAGEN === dag % POPULAIR_DAGEN);
+}
 const LIJSTEN = {
+  populair: { naam: "Populair op GitHub", uitleg: "Elke dag een andere selectie uit de 120 apps met de meeste sterren op GitHub. Sterren meten populariteit, niet kwaliteit.",
+    past: a => a.status === "actief" && a.sterren > 0, orde: (a, b) => b.sterren - a.sterren || a.id.localeCompare(b.id), dagelijks: true, label: a => `★ ${getal(a.sterren)}` },
   groot: { naam: "Grote updates", uitleg: "Nieuwe hoofdversies (zoals 3.0) van de afgelopen 90 dagen.",
     past: a => /^v?[1-9]\d{0,2}\.0(\.0)?$/.test(a.versie) && dagenOud(a.vdatum) <= 90, rij: (a, b) => b.sterren - a.sterren, orde: opDatum, label: releaseLabel },
   releases: { naam: "Verse releases", uitleg: "Apps met een nieuwe versie in de afgelopen 30 dagen.",
@@ -23,7 +31,10 @@ const LIJSTEN = {
   actief: { naam: "Meest actief", uitleg: "Apps met de meeste wijzigingen in de code in de afgelopen drie maanden.",
     past: a => a.commits > 0, orde: (a, b) => b.commits - a.commits, label: a => `${getal(a.commits)} wijzigingen` },
 };
-const kies = (k, orde) => apps.filter(a => a.status !== "gearchiveerd" && LIJSTEN[k].past(a)).sort(orde || LIJSTEN[k].orde);
+function kies(k, orde) {
+  const l = apps.filter(a => a.status !== "gearchiveerd" && LIJSTEN[k].past(a)).sort(orde || LIJSTEN[k].orde);
+  return LIJSTEN[k].dagelijks ? populairVandaag(l) : l;
+}
 const vitrine = (a, label) => `<a class="vit" href="#/app/${encodeURIComponent(a.id)}">
     <span class="plaat">${logo(a, "groot")}${a.beeld ? `<img class="dek" src="${esc(a.beeld)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ""}</span>
     <span class="vittekst"><span class="naam">${esc(a.naam)}</span><span class="kort"${a.nl ? "" : ' lang="en"'}>${esc(a.kort)}</span><span class="merkje">${esc(label)}</span></span></a>`;
