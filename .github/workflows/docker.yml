@@ -3,6 +3,8 @@ name: Build image
 on:
   push:
     branches: [main]
+  schedule:
+    - cron: '17 3 * * 1'  # onderhoudsbouw: elke maandag de nieuwste basisimages en pakketten
   workflow_dispatch:
 
 permissions:
