@@ -393,9 +393,9 @@ $("meer").onclick = () => { getoond += PER_KEER; tekenLijst(); };
 function zetThema(t) {
   try { localStorage.setItem("appdeck_thema", t); } catch (e) { /* niet beschikbaar */ }
   if (t === "auto") document.documentElement.removeAttribute("data-theme"); else document.documentElement.setAttribute("data-theme", t);
-  $("thema").querySelectorAll("button").forEach(b => b.classList.toggle("on", b.dataset.t === t));
+  document.querySelectorAll(".thema button").forEach(b => b.classList.toggle("on", b.dataset.t === t));
 }
-$("thema").querySelectorAll("button").forEach(b => b.onclick = () => zetThema(b.dataset.t));
+document.querySelectorAll(".thema button").forEach(b => b.onclick = () => zetThema(b.dataset.t));
 zetThema(document.documentElement.getAttribute("data-theme") || "auto");
 function toonLogin() {
   clearTimeout(peil); info = {};

@@ -41,7 +41,8 @@ a { color:var(--link); }
 .login-titel { display:flex; align-items:center; justify-content:center; gap:12px; margin-bottom:4px; }
 .login-titel img { width:38px; height:38px; }
 .login-card input { background:var(--field); color:var(--text); font:inherit; font-size:15px; padding:13px 14px; border:1px solid var(--line); border-radius:8px; }
-.login-versie { margin:16px auto auto; font-size:.78rem; color:var(--muted); opacity:.8; }
+.login-voet { display:flex; align-items:center; justify-content:center; gap:14px; margin:16px auto auto; }
+.login-versie { font-size:.78rem; color:var(--muted); opacity:.8; font-variant-numeric:tabular-nums; }
 .err { color:var(--bad); min-height:1.2em; margin:0; font-size:13px; }
 
 .kop { display:flex; align-items:center; justify-content:space-between; gap:12px; flex-wrap:wrap; }

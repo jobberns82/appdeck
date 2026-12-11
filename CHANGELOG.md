@@ -1,5 +1,8 @@
 # Wijzigingen
 
+## 1.7.2
+- Loginscherm: Auto/licht/donker-schakelaar naast het versienummer onder het venster.
+
 ## 1.7.1
 - Knoppen op de app-pagina kleiner, in één kleur en met naam naast het icoon.
 
