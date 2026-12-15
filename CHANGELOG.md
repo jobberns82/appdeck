@@ -1,5 +1,8 @@
 # Wijzigingen
 
+## 1.8.0
+- Compose-venster: een kopieer-icoontje rechtsboven in het codevak.
+
 ## 1.7.2
 - Loginscherm: Auto/licht/donker-schakelaar naast het versienummer onder het venster.
 

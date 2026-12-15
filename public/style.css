@@ -19,6 +19,10 @@ a { color:var(--link); }
 .i-mark-github { --ico:url("ico-mark-github.svg"); }
 .i-container { --ico:url("ico-container.svg"); }
 .i-code { --ico:url("ico-code.svg"); }
+.i-copy { --ico:url("ico-copy.svg"); }
+.codevak { position:relative; }
+.codekopie { position:absolute; top:8px; right:8px; width:32px; height:32px; display:inline-flex; align-items:center; justify-content:center; border:1px solid var(--line, rgba(128,128,128,.3)); border-radius:8px; background:var(--card, #fff); color:inherit; cursor:pointer; opacity:.85; }
+.codekopie:hover { opacity:1; }
 .i-globe { --ico:url("ico-globe.svg"); }
 .i-sync { --ico:url("ico-sync.svg"); }
 .i-sparkle { --ico:url("ico-sparkle.svg"); }

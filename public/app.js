@@ -260,7 +260,7 @@ async function kopieer(t) {
   let ok = false; try { ok = document.execCommand("copy"); } catch (e) { /* niets */ }
   v.remove(); return ok;
 }
-$("kopieer").onclick = async () => (await kopieer(huidig.composes[composeNr].inhoud)) ? toast("Compose gekopieerd") : toast("Kopiëren lukt niet. Selecteer de tekst handmatig.", true);
+$("kopieer").onclick = $("kopieerIcoon").onclick = async () => (await kopieer(huidig.composes[composeNr].inhoud)) ? toast("Compose gekopieerd") : toast("Kopiëren lukt niet. Selecteer de tekst handmatig.", true);
 $("download").onclick = () => {
   const a = document.createElement("a"); a.href = URL.createObjectURL(new Blob([huidig.composes[composeNr].inhoud], { type: "text/yaml" }));
   a.download = huidig.id + "-docker-compose.yml"; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
